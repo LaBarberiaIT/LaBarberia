@@ -1,0 +1,658 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+// ---------- CONFIGURAZIONE ----------
+const SUPABASE_URL = 'https://zqpdzhauirembfcphzdg.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_RiqlAyj7qLzz77cDwecwcQ_a0DPem7H';
+const EMAIL_DOMAIN = 'clienti.labarberia.app'; // il cliente non la vede mai
+const FALLBACK_ORIGIN = { lat: 41.8, lng: 12.21 }; // Focene, indicativo (si puo cambiare in business_settings)
+
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+const root = document.getElementById('app');
+
+const S = { loading: true, session: null, profile: null, tab: null, form: {}, data: {}, modal: null, clientId: null, busy: false };
+
+// ---------- UTILITA ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const B = (n) => `${esc(n)}<span class="coin">B</span>`;
+const DOW = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
+const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const pad = (n) => String(n).padStart(2, '0');
+const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmtWhen = (iso) => { const d = new Date(iso); return `${DOW[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} · ${hhmm(d)}`; };
+const fmtShort = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`; };
+const q = async (p) => { const { data, error } = await p; if (error) throw error; return data; };
+const STATUS = { pending: 'In attesa', confirmed: 'Confermata', rejected: 'Rifiutata', cancelled: 'Annullata', completed: 'Completata' };
+const toEmail = (tel) => `${tel.replace(/\D/g, '')}@${EMAIL_DOMAIN}`;
+
+function errMsg(err) {
+  const m = (err && err.message) || '';
+  if (err && err.code === '23P01') return "Questo orario è già occupato da un'altra prenotazione confermata.";
+  if (/saldo punti/i.test(m)) return 'Il saldo punti non può diventare negativo.';
+  if (/failed to fetch|network/i.test(m)) return 'Connessione assente. Controlla internet e riprova.';
+  return m || 'Qualcosa non ha funzionato. Riprova.';
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3500);
+}
+
+async function run(fn) {
+  if (S.busy) return;
+  S.busy = true;
+  try { await fn(); } catch (err) { console.error(err); toast(errMsg(err)); } finally { S.busy = false; }
+}
+
+function render() {
+  const y = window.scrollY;
+  root.innerHTML = view();
+  window.scrollTo(0, y);
+}
+
+// ---------- ICONE E LOGO ----------
+const ICON = {
+  cal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+  list: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8.5h6M9 12.5h6M9 16.5h3.5"/></svg>',
+  star: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9L3.5 9.7l5.9-.8z"/></svg>',
+  user: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>',
+  sliders: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>'
+};
+
+const logo = (size = 132) => `<svg width="${size}" height="${size}" viewBox="0 0 132 132" role="img" aria-label="Logo La Barberia">
+<defs><clipPath id="pole"><rect x="54" y="32" width="24" height="60" rx="10"/></clipPath></defs>
+<circle cx="66" cy="66" r="62" fill="none" stroke="#C9A24B" stroke-width="1.5"/>
+<circle cx="66" cy="66" r="55" fill="none" stroke="#C9A24B" stroke-opacity="0.4" stroke-width="1"/>
+<g clip-path="url(#pole)"><rect x="54" y="32" width="24" height="60" fill="#17171A"/>
+<g stroke="#C9A24B" stroke-width="6"><path d="M48 40L84 26"/><path d="M48 52L84 38"/><path d="M48 64L84 50"/><path d="M48 76L84 62"/><path d="M48 88L84 74"/><path d="M48 100L84 86"/></g></g>
+<rect x="54" y="32" width="24" height="60" rx="10" fill="none" stroke="#C9A24B" stroke-width="1.5"/>
+<rect x="49" y="24" width="34" height="8" rx="3" fill="#C9A24B"/><rect x="49" y="92" width="34" height="8" rx="3" fill="#C9A24B"/>
+<path d="M40 108h52" stroke="#C9A24B" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+
+const nav = (tabs) => `<nav class="nav">${tabs.map(([k, label, icon]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${ICON[icon]}${label}</button>`).join('')}</nav>`;
+const val = (k) => esc(S.form[k] ?? '');
+const field = (k, label, attrs = '') => `<div><label class="fl" for="f_${k}">${label}</label><input id="f_${k}" data-bind="${k}" value="${val(k)}" ${attrs}></div>`;
+
+// ---------- DATI ----------
+async function loadCatalog() {
+  const [services, zones, workdays, daysoff, settings, products, rewards] = await Promise.all([
+    q(sb.from('services').select('*').eq('active', true).order('sort_order').order('name')),
+    q(sb.from('travel_zones').select('*').order('sort_order')),
+    q(sb.from('working_days').select('*').order('weekday')),
+    q(sb.from('days_off').select('*').order('day')),
+    q(sb.from('business_settings').select('*').eq('id', 1).maybeSingle()),
+    q(sb.from('products').select('*').eq('active', true).order('sort_order').order('name')),
+    q(sb.from('rewards').select('*').eq('active', true).order('cost_points'))
+  ]);
+  Object.assign(S.data, { services, zones, workdays, daysoff, settings: settings || {}, products, rewards });
+}
+
+const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString(), p_to: new Date(Date.now() + 25 * 864e5).toISOString() }));
+
+async function loadClient() {
+  const uid = S.session.user.id;
+  const [bookings, pts, ledger, busy] = await Promise.all([
+    q(sb.from('bookings').select('*, services(name), addresses(street, city, notes)').eq('client_id', uid).order('starts_at', { ascending: false })),
+    q(sb.from('client_points').select('points').eq('client_id', uid).maybeSingle()),
+    q(sb.from('loyalty_ledger').select('*').eq('client_id', uid).order('created_at', { ascending: false }).limit(30)),
+    loadBusy()
+  ]);
+  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy });
+}
+
+async function loadBarber() {
+  const [bookings, clients, stats, points] = await Promise.all([
+    q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed']).order('starts_at')),
+    q(sb.from('profiles').select('*').eq('role', 'client').order('full_name')),
+    q(sb.from('client_stats').select('*')),
+    q(sb.from('client_points').select('*'))
+  ]);
+  const sm = {}; stats.forEach((s) => { sm[s.client_id] = s; });
+  const pm = {}; points.forEach((p) => { pm[p.client_id] = p.points; });
+  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm });
+}
+
+async function loadProfile(id) {
+  for (let i = 0; i < 4; i++) {
+    const { data } = await sb.from('profiles').select('*').eq('id', id).maybeSingle();
+    if (data) return data;
+    await new Promise((r) => setTimeout(r, 600));
+  }
+  throw new Error('Profilo non trovato. Riprova tra un attimo.');
+}
+
+async function bootstrap() {
+  const { data: { session } } = await sb.auth.getSession();
+  S.session = session;
+  if (!session) { S.profile = null; S.loading = false; render(); return; }
+  S.profile = await loadProfile(session.user.id);
+  S.form = { name: S.profile.full_name || '' };
+  S.tab = S.profile.role === 'barber' ? 'req' : 'book';
+  await loadCatalog();
+  if (S.profile.role === 'barber') await loadBarber(); else await loadClient();
+  S.loading = false;
+  render();
+}
+
+// ---------- VISTE ----------
+function view() {
+  if (S.loading) return `<div class="screen center"><div class="brandbox">${logo(110)}<div class="spin"></div></div></div>`;
+  if (!S.session || !S.profile) return loginView();
+  const body = S.profile.role === 'barber' ? barberView() : clientView();
+  return body + (S.modal ? modalView() : '');
+}
+
+function loginView() {
+  return `<div class="screen center">
+  <div class="brandbox">${logo()}<h1 class="brand">LA BARBERIA</h1><p class="tag">Il barbiere a casa tua</p></div>
+  <div class="stack">
+    ${field('tel', 'Numero di telefono', 'type="tel" inputmode="tel" autocomplete="username" placeholder="+39 333 123 4567"')}
+    ${field('pw', 'Password', 'type="password" autocomplete="current-password" placeholder="Almeno 6 caratteri"')}
+    <button class="btn" data-act="auth">Entra</button>
+    <p class="hint">Prima volta? Bastano numero e password: il tuo account si crea da solo.</p>
+  </div></div>`;
+}
+
+// ----- CLIENTE -----
+function clientView() {
+  const tabs = [['book', 'Prenota', 'cal'], ['mine', 'Prenotazioni', 'list'], ['pts', 'Punti', 'star']];
+  const body = S.tab === 'mine' ? mineView() : S.tab === 'pts' ? pointsView() : bookView();
+  return body + nav(tabs);
+}
+
+function dayOptions() {
+  const out = [];
+  for (let i = 0; i < 21 && out.length < 14; i++) {
+    const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i);
+    const wd = d.getDay() || 7;
+    const row = S.data.workdays.find((w) => w.weekday === wd);
+    const off = S.data.daysoff.some((x) => x.day === isoDay(d));
+    if (row && row.is_open && !off) out.push(d);
+  }
+  return out;
+}
+
+function slotList(iso, svc) {
+  if (!svc || !iso) return [];
+  const d = new Date(iso + 'T12:00:00');
+  const row = S.data.workdays.find((w) => w.weekday === (d.getDay() || 7));
+  if (!row || !row.is_open) return [];
+  const st = S.data.settings;
+  const step = st.slot_step_min || 15;
+  const buf = st.buffer_min ?? 10;
+  const toMin = (t) => { const [h, m] = t.split(':'); return +h * 60 + +m; };
+  const open = toMin(row.open_time), close = toMin(row.close_time);
+  const now = Date.now() + 30 * 60000;
+  const out = [];
+  for (let m = open; m + svc.duration_min <= close; m += step) {
+    const time = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+    const start = new Date(`${iso}T${time}:00`);
+    const end = new Date(start.getTime() + (svc.duration_min + buf) * 60000);
+    const taken = start.getTime() < now || (S.data.busy || []).some((b) => start < new Date(b.ends_at) && end > new Date(b.starts_at));
+    out.push({ time, taken });
+  }
+  return out;
+}
+
+const feeTxt = (z) => (z.needs_quote || z.fee_b == null ? 'Da concordare' : z.fee_b === 0 ? 'Gratis' : B(z.fee_b));
+
+function bookView() {
+  const f = S.form;
+  const svcs = S.data.services;
+  if (!f.service && svcs[0]) f.service = svcs[0].id;
+  const svc = svcs.find((s) => s.id === f.service);
+  const days = dayOptions();
+  if (!f.day && days[0]) f.day = isoDay(days[0]);
+  const slots = slotList(f.day, svc);
+  const zone = S.data.zones.find((z) => z.id === f.zone);
+  const fee = zone && !zone.needs_quote && zone.fee_b != null ? zone.fee_b : 0;
+  const total = (svc ? svc.price_b : 0) + fee;
+  return `<div class="screen">
+  <div><p class="eyebrow">A domicilio</p><h2>Prenota il tuo taglio</h2></div>
+  <section><h3 class="label">Servizio</h3>
+    ${svcs.length ? svcs.map((s) => `<button class="opt ${f.service === s.id ? 'on' : ''}" data-act="pick" data-k="service" data-v="${esc(s.id)}"><span><b>${esc(s.name)}</b><small>${s.duration_min} min</small></span><span class="gold">${B(s.price_b)}</span></button>`).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
+  </section>
+  <section><h3 class="label">Giorno</h3>
+    <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
+  </section>
+  <section><h3 class="label">Orario</h3>
+    ${slots.length ? `<div class="grid3">${slots.map((s) => `<button class="slot ${s.taken ? 'taken' : ''} ${f.time === s.time && !s.taken ? 'on' : ''}" ${s.taken ? 'disabled' : ''} data-act="pick" data-k="time" data-v="${s.time}">${s.time}</button>`).join('')}</div><p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
+  </section>
+  <section><h3 class="label">Dove ti raggiungo</h3><div class="stack">
+    ${field('street', 'Indirizzo', 'autocomplete="street-address" placeholder="Via e numero civico"')}
+    ${field('city', 'Città', 'placeholder="Città"')}
+    ${field('notes', 'Note', 'placeholder="Citofono, scala, piano"')}
+    <button class="btn line sm" data-act="geo">Usa la mia posizione</button>
+  </div></section>
+  <section><h3 class="label">Distanza da Focene</h3>
+    ${S.data.zones.map((z) => `<button class="opt ${f.zone === z.id ? 'on' : ''}" data-act="pick" data-k="zone" data-v="${esc(z.id)}"><span><b>${esc(z.name)}</b></span><span class="gold">${feeTxt(z)}</span></button>`).join('')}
+    <p class="hint">${f.km != null ? `Distanza in linea d'aria: circa ${f.km.toFixed(1)} km. ` : ''}Se non sei sicuro scegli la fascia più vicina: il barbiere verifica insieme a te.</p>
+  </section>
+  <section><h3 class="label">Il tuo nome</h3>${field('name', 'Nome e cognome', 'autocomplete="name" placeholder="Nome e cognome"')}</section>
+  <div class="total"><span class="mut">Totale</span><span class="v">${B(total)}${zone && zone.needs_quote ? '<small class="mut" style="font-weight:400"> + trasferta</small>' : ''}</span></div>
+  <button class="btn" data-act="submit">Invia richiesta</button>
+  </div>`;
+}
+
+function bookingCard(b, mine) {
+  const a = b.addresses || {};
+  const fee = b.travel_fee_b == null ? 'da concordare' : b.travel_fee_b === 0 ? 'gratis' : B(b.travel_fee_b);
+  return `<div class="card">
+  <div class="row"><div class="col"><span class="title">${esc((b.services || {}).name)}</span><span class="gold" style="font-weight:600">${B(b.price_b)}</span></div>
+  <span class="pill ${b.status === 'confirmed' ? 'ok' : ['rejected', 'cancelled'].includes(b.status) ? 'bad' : ''}">${STATUS[b.status]}</span></div>
+  <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b><span>${esc([a.street, a.city].filter(Boolean).join(', '))}</span><span>Trasferta: ${fee}</span></div>
+  ${mine && b.status === 'pending' ? `<button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla richiesta</button>` : ''}
+  </div>`;
+}
+
+function mineView() {
+  const list = S.data.bookings;
+  return `<div class="screen"><h2>Le mie prenotazioni</h2>
+  ${list.length ? list.map((b) => bookingCard(b, true)).join('') : '<div class="empty">Non hai ancora prenotazioni.<br>Vai su Prenota per la prima.</div>'}</div>`;
+}
+
+function pointsView() {
+  const pts = S.data.points || 0;
+  const rewards = S.data.rewards;
+  const next = rewards.find((r) => r.cost_points > pts) || rewards[rewards.length - 1];
+  const pct = next ? Math.min(100, Math.round((pts / next.cost_points) * 100)) : 100;
+  return `<div class="screen"><h2>I miei punti</h2>
+  <div class="pcard"><div class="top"><span>LA BARBERIA</span><span>Fidelity card</span></div>
+  <div class="num">${pts}</div>
+  <div class="col" style="gap:8px"><div class="bar"><i style="width:${pct}%"></i></div>
+  <span style="font-size:12px;font-weight:500">${next && next.cost_points > pts ? `Mancano ${next.cost_points - pts} punti al prossimo premio` : 'Puoi riscattare un premio'}</span></div></div>
+  <section><h3 class="label">Premi</h3>${rewards.length ? rewards.map((r) => `<div class="opt" style="cursor:default"><span><b>${esc(r.name)}</b><small>${r.cost_points} punti</small></span>${pts >= r.cost_points ? `<button class="btn sm" style="width:auto;padding:0 16px" data-act="redeem" data-id="${esc(r.id)}">Riscatta</button>` : `<small>Mancano ${r.cost_points - pts}</small>`}</div>`).join('') : '<div class="empty">Nessun premio disponibile.</div>'}</section>
+  <section><h3 class="label">Movimenti</h3>${S.data.ledger.length ? S.data.ledger.map(ledgerRow).join('') : '<div class="empty">Ancora nessun movimento.</div>'}</section>
+  <button class="btn ghost" data-act="logout">Esci</button></div>`;
+}
+
+const ledgerRow = (l) => `<div class="opt" style="cursor:default"><span><b style="font-size:14px">${esc(l.reason)}</b><small>${esc(fmtShort(l.created_at))}</small></span><b class="${l.delta > 0 ? 'gold' : ''}" style="${l.delta < 0 ? 'color:var(--danger)' : ''}">${l.delta > 0 ? '+' : '−'}${Math.abs(l.delta)}</b></div>`;
+
+// ----- BARBIERE -----
+function barberView() {
+  const tabs = [['req', 'Richieste', 'cal'], ['cli', 'Clienti', 'user'], ['man', 'Gestione', 'sliders']];
+  const body = S.tab === 'cli' ? (S.clientId ? clientCardView() : clientsView()) : S.tab === 'man' ? manageView() : requestsView();
+  return body + nav(tabs);
+}
+
+function reqCard(b) {
+  const c = b.profiles || {}, a = b.addresses || {};
+  const fee = b.travel_fee_b == null ? 'trasferta da concordare' : b.travel_fee_b === 0 ? 'trasferta gratis' : `trasferta ${B(b.travel_fee_b)}`;
+  const mapQ = a.lat != null ? `${a.lat},${a.lng}` : [a.street, a.city].filter(Boolean).join(', ');
+  const pending = b.status === 'pending';
+  return `<div class="card ${pending ? 'hi' : ''}">
+  <div class="row"><div class="col"><span class="title">${esc(c.full_name || 'Cliente')}</span><span style="color:var(--soft);font-size:14px">${esc((b.services || {}).name)} · ${B(b.price_b)}</span></div>
+  <span class="pill ${pending ? '' : 'ok'}">${pending ? 'Da confermare' : 'Confermata'}</span></div>
+  <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b>
+  <span>${esc([a.street, a.city].filter(Boolean).join(', '))}${a.notes ? ' · ' + esc(a.notes) : ''}</span>
+  <span>${fee}</span>
+  <span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQ)}" target="_blank" rel="noopener">Apri in Maps</a>${c.phone ? ` · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</span></div>
+  ${b.client_notes ? `<p class="hint">${esc(b.client_notes)}</p>` : ''}
+  <div class="actions">
+  ${pending ? `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta</button>` : `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="completed">Completata</button>`}
+  <button class="btn ghost sm" data-act="editBooking" data-id="${esc(b.id)}">Modifica</button>
+  <button class="btn danger sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="${pending ? 'rejected' : 'cancelled'}">${pending ? 'Rifiuta' : 'Annulla'}</button></div></div>`;
+}
+
+function requestsView() {
+  const all = S.data.bookings;
+  const pend = all.filter((b) => b.status === 'pending');
+  const conf = all.filter((b) => b.status === 'confirmed');
+  return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
+  <section><h3 class="label">Da confermare (${pend.length})</h3>${pend.length ? pend.map(reqCard).join('') : '<div class="empty">Nessuna richiesta in attesa.</div>'}</section>
+  <section><h3 class="label">Confermate (${conf.length})</h3>${conf.length ? conf.map(reqCard).join('') : '<div class="empty">Nessun appuntamento confermato.</div>'}</section></div>`;
+}
+
+function clientsView() {
+  const cl = S.data.clients;
+  return `<div class="screen"><h2>Clienti</h2>
+  ${cl.length ? cl.map((c) => { const st = S.data.stats[c.id] || {}; return `<button class="opt" data-act="openClient" data-id="${esc(c.id)}"><span><b>${esc(c.full_name || 'Senza nome')}</b><small>${esc(c.phone || '')} · ${st.visits || 0} visite · ${B(st.spent_b || 0)} spesi</small></span><span class="gold" style="font-weight:600">${S.data.pts[c.id] || 0} pt</span></button>`; }).join('') : '<div class="empty">Ancora nessun cliente registrato.</div>'}</div>`;
+}
+
+function clientCardView() {
+  const c = S.data.clients.find((x) => x.id === S.clientId);
+  if (!c) return clientsView();
+  const st = S.data.stats[c.id] || {};
+  const cd = S.data.cd || { ledger: [] };
+  return `<div class="screen"><button class="btn link" data-act="closeClient">← Tutti i clienti</button>
+  <div class="col"><h2>${esc(c.full_name || 'Senza nome')}</h2><span class="mut" style="font-size:14px">${c.phone ? `<a style="color:var(--gold)" href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</span></div>
+  <div class="stats"><div class="stat"><span>Visite</span><b>${st.visits || 0}</b></div><div class="stat"><span>Speso</span><b>${B(st.spent_b || 0)}</b></div></div>
+  <div class="card hi"><span class="label" style="margin:0;color:var(--gold)">Punti fidelity</span>
+  <div class="gold" style="font-family:'Playfair Display',serif;font-size:52px;font-weight:600;text-align:center">${S.data.pts[c.id] || 0}</div>
+  ${field('pt_amt', 'Quanti punti', 'type="number" inputmode="numeric" min="1" placeholder="Es. 20"')}
+  ${field('pt_reason', 'Motivazione', 'placeholder="Es. taglio e barba"')}
+  <div class="actions"><button class="btn ghost" data-act="ptSub">Togli</button><button class="btn" data-act="ptAdd">Aggiungi</button></div></div>
+  <section><h3 class="label">Storico punti</h3>${cd.ledger.length ? cd.ledger.map(ledgerRow).join('') : '<div class="empty">Ancora nessun movimento.</div>'}</section>
+  <section><h3 class="label">Note private</h3><div class="stack"><textarea data-bind="notes" style="height:110px;padding:14px" placeholder="Es. cane in casa, preferisce la sera">${esc(S.form.notes ?? '')}</textarea><button class="btn ghost sm" data-act="saveNotes">Salva note</button></div></section></div>`;
+}
+
+function manageView() {
+  const d = S.data;
+  const hrs = d.workdays[0] || {};
+  const f = S.form;
+  if (f.h_open === undefined) f.h_open = (hrs.open_time || '09:00').slice(0, 5);
+  if (f.h_close === undefined) f.h_close = (hrs.close_time || '19:00').slice(0, 5);
+  const item = (kind, it, sub) => `<div class="opt" style="cursor:default"><span><b>${esc(it.name)}</b><small>${sub}</small></span><span class="actions"><button class="btn ghost sm" style="width:auto;padding:0 14px" data-act="editItem" data-kind="${kind}" data-id="${esc(it.id)}">Modifica</button><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delItem" data-kind="${kind}" data-id="${esc(it.id)}">Elimina</button></span></div>`;
+  return `<div class="screen"><h2>Gestione</h2>
+  <section><h3 class="label">Giorni di lavoro</h3><div class="days">${['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map((n, i) => { const w = d.workdays.find((x) => x.weekday === i + 1); return `<button class="day ${w && w.is_open ? '' : 'off'}" data-act="toggleDay" data-wd="${i + 1}">${n}</button>`; }).join('')}</div>
+  <div class="two" style="margin-top:14px">${field('h_open', 'Apertura', 'type="time"')}${field('h_close', 'Chiusura', 'type="time"')}</div>
+  <button class="btn ghost sm" style="margin-top:10px" data-act="saveHours">Salva orari</button></section>
+  <section><h3 class="label">Giorni di chiusura</h3>
+  ${d.daysoff.filter((x) => x.day >= isoDay(new Date())).map((x) => `<div class="opt" style="cursor:default"><span><b>${esc(x.day.split('-').reverse().join('/'))}</b><small>${esc(x.reason || '')}</small></span><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delOff" data-day="${esc(x.day)}">Togli</button></div>`).join('')}
+  <div class="two">${field('off_day', 'Data', 'type="date"')}${field('off_reason', 'Motivo', 'placeholder="Ferie"')}</div>
+  <button class="btn ghost sm" style="margin-top:10px" data-act="addOff">Aggiungi chiusura</button></section>
+  <section><h3 class="label">Trasferta da Focene</h3>
+  ${d.zones.map((z) => `<div class="two" style="align-items:end;margin-bottom:10px"><div class="col"><b style="font-weight:500">${esc(z.name)}</b></div><div><label class="fl" for="z_${esc(z.id)}">Costo (B)</label><input id="z_${esc(z.id)}" data-bind="z_${esc(z.id)}" type="number" inputmode="numeric" min="0" placeholder="Da concordare" value="${esc(f['z_' + z.id] ?? (z.needs_quote || z.fee_b == null ? '' : z.fee_b))}"></div></div>`).join('')}
+  <p class="hint">Lascia vuoto per "da concordare".</p><button class="btn ghost sm" style="margin-top:10px" data-act="saveZones">Salva trasferta</button></section>
+  <section><h3 class="label">Servizi</h3>${d.services.map((s) => item('svc', s, `${s.duration_min} min · ${B(s.price_b)}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="svc">+ Aggiungi servizio</button></section>
+  <section><h3 class="label">Prodotti in vendita</h3>${d.products.map((p) => item('prod', p, B(p.price_b))).join('')}<button class="btn line sm" data-act="newItem" data-kind="prod">+ Aggiungi prodotto</button></section>
+  <section><h3 class="label">Premi fidelity</h3>${d.rewards.map((r) => item('rew', r, `${r.cost_points} punti`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="rew">+ Aggiungi premio</button></section>
+  <button class="btn ghost" data-act="logout">Esci</button></div>`;
+}
+
+const KINDS = {
+  svc: { table: 'services', title: 'Servizio', fields: [['name', 'Nome', 'text'], ['duration_min', 'Durata (minuti)', 'number'], ['price_b', 'Prezzo (B)', 'number']] },
+  prod: { table: 'products', title: 'Prodotto', fields: [['name', 'Nome', 'text'], ['price_b', 'Prezzo (B)', 'number']] },
+  rew: { table: 'rewards', title: 'Premio', fields: [['name', 'Nome', 'text'], ['cost_points', 'Punti necessari', 'number']] }
+};
+const listOf = (kind) => ({ svc: S.data.services, prod: S.data.products, rew: S.data.rewards }[kind]);
+
+function modalView() {
+  const m = S.modal;
+  let inner = '';
+  if (m.type === 'edit') {
+    inner = `<h2 style="font-size:24px">Modifica prenotazione</h2>
+    ${field('e_dt', 'Data e ora', 'type="datetime-local"')}
+    ${field('e_price', 'Prezzo (B)', 'type="number" inputmode="numeric" min="0"')}
+    ${field('e_fee', 'Trasferta (B) · vuoto = da concordare', 'type="number" inputmode="numeric" min="0"')}
+    <button class="btn" data-act="saveBooking">Salva</button>`;
+  } else {
+    const k = KINDS[m.kind];
+    inner = `<h2 style="font-size:24px">${m.id ? 'Modifica' : 'Nuovo'} ${k.title.toLowerCase()}</h2>
+    ${k.fields.map(([key, label, type]) => field('m_' + key, label, `type="${type}" ${type === 'number' ? 'inputmode="numeric" min="0"' : ''}`)).join('')}
+    <button class="btn" data-act="saveItem">Salva</button>`;
+  }
+  return `<div class="modal"><div class="backdrop" data-act="closeModal"></div><div class="sheet">${inner}<button class="btn ghost" data-act="closeModal">Annulla</button></div></div>`;
+}
+
+// ---------- AZIONI ----------
+const refresh = async () => { if (S.profile.role === 'barber') await loadBarber(); else await loadClient(); render(); };
+
+const actions = {
+  async auth() {
+    const tel = (S.form.tel || '').trim(), pw = S.form.pw || '';
+    if (tel.replace(/\D/g, '').length < 8) throw new Error('Inserisci un numero di telefono valido.');
+    if (pw.length < 6) throw new Error('La password deve avere almeno 6 caratteri.');
+    const email = toEmail(tel);
+    const { error } = await sb.auth.signInWithPassword({ email, password: pw });
+    if (error) {
+      if (!/invalid login credentials/i.test(error.message)) throw error;
+      const r = await sb.auth.signUp({ email, password: pw, options: { data: { phone: tel } } });
+      if (r.error) {
+        if (/already registered/i.test(r.error.message)) throw new Error('Password errata per questo numero.');
+        throw r.error;
+      }
+      if (!r.data.session) throw new Error('Registrazione non completata: su Supabase disattiva "Confirm email".');
+    }
+    S.loading = true; render();
+    try {
+      await bootstrap();
+    } catch (err) {
+      S.loading = false; S.profile = null;
+      await sb.auth.signOut().catch(() => {});
+      S.session = null;
+      render();
+      throw err;
+    }
+  },
+
+  async logout() {
+    await sb.auth.signOut();
+    Object.assign(S, { session: null, profile: null, form: {}, data: {}, modal: null, clientId: null, loading: false });
+    render();
+  },
+
+  async tab(ds) {
+    S.tab = ds.tab; S.clientId = null; S.modal = null;
+    window.scrollTo(0, 0);
+    render();
+    if (ds.tab === 'book' && S.profile.role !== 'barber') { S.data.busy = await loadBusy(); render(); }
+  },
+
+  pick(ds) {
+    S.form[ds.k] = ds.v;
+    if (ds.k === 'service' || ds.k === 'day') S.form.time = null;
+    render();
+  },
+
+  async geo() {
+    if (!navigator.geolocation) throw new Error('Posizione non disponibile: scegli la distanza a mano.');
+    const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 12000 }))
+      .catch(() => { throw new Error('Non riesco a leggere la posizione: scegli la distanza a mano.'); });
+    const o = { lat: S.data.settings.origin_lat ?? FALLBACK_ORIGIN.lat, lng: S.data.settings.origin_lng ?? FALLBACK_ORIGIN.lng };
+    const rad = (x) => (x * Math.PI) / 180;
+    const { latitude: la, longitude: lo } = pos.coords;
+    const a = Math.sin(rad(la - o.lat) / 2) ** 2 + Math.cos(rad(o.lat)) * Math.cos(rad(la)) * Math.sin(rad(lo - o.lng) / 2) ** 2;
+    const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    Object.assign(S.form, { lat: la, lng: lo, km });
+    const z = S.data.zones.find((x) => km >= Number(x.min_km) && (x.max_km == null || km < Number(x.max_km)));
+    if (z) S.form.zone = z.id;
+    render();
+    toast('Posizione trovata. Scrivi comunque indirizzo e civico.');
+  },
+
+  async submit() {
+    const f = S.form, uid = S.session.user.id;
+    const svc = S.data.services.find((s) => s.id === f.service);
+    const zone = S.data.zones.find((z) => z.id === f.zone);
+    const name = (f.name || '').trim(), street = (f.street || '').trim();
+    if (!svc || !f.day || !f.time) throw new Error('Scegli servizio, giorno e orario.');
+    if (!street) throw new Error("Inserisci l'indirizzo.");
+    if (!zone) throw new Error('Scegli la distanza da Focene.');
+    if (!name) throw new Error('Inserisci il tuo nome.');
+    S.data.busy = await loadBusy();
+    if (slotList(f.day, svc).find((s) => s.time === f.time)?.taken) { f.time = null; render(); throw new Error('Quell\'orario è appena stato occupato. Scegline un altro.'); }
+    if (name !== S.profile.full_name) { await q(sb.from('profiles').update({ full_name: name }).eq('id', uid)); S.profile.full_name = name; }
+    const addr = await q(sb.from('addresses').insert({ client_id: uid, street, city: (f.city || '').trim() || null, notes: (f.notes || '').trim() || null, lat: f.lat ?? null, lng: f.lng ?? null, distance_km: f.km ?? null, zone_id: zone.id }).select().single());
+    await q(sb.from('bookings').insert({ client_id: uid, service_id: svc.id, address_id: addr.id, starts_at: new Date(`${f.day}T${f.time}:00`).toISOString(), duration_min: svc.duration_min, travel_min: S.data.settings.buffer_min ?? 10, price_b: svc.price_b, travel_fee_b: zone.needs_quote ? null : zone.fee_b, status: 'pending' }));
+    Object.assign(f, { time: null, street: '', city: '', notes: '', lat: null, lng: null, km: null, zone: null });
+    S.tab = 'mine';
+    window.scrollTo(0, 0);
+    await loadClient(); render();
+    toast('Richiesta inviata! Il barbiere la confermerà a breve.');
+  },
+
+  async cancel(ds) {
+    if (!confirm('Annullare la richiesta?')) return;
+    await q(sb.from('bookings').update({ status: 'cancelled' }).eq('id', ds.id));
+    await loadClient(); render();
+  },
+
+  async redeem(ds) {
+    if (!confirm('Riscattare questo premio? I punti verranno scalati.')) return;
+    await q(sb.rpc('redeem_reward', { p_reward: ds.id }));
+    await loadClient(); render();
+    toast('Premio riscattato! Mostralo al barbiere.');
+  },
+
+  // barbiere
+  async setStatus(ds) {
+    const labels = { rejected: 'Rifiutare la richiesta?', cancelled: "Annullare l'appuntamento?" };
+    if (labels[ds.s] && !confirm(labels[ds.s])) return;
+    await q(sb.from('bookings').update({ status: ds.s }).eq('id', ds.id));
+    await loadBarber(); render();
+  },
+
+  editBooking(ds) {
+    const b = S.data.bookings.find((x) => x.id === ds.id);
+    const d = new Date(b.starts_at);
+    Object.assign(S.form, { e_dt: `${isoDay(d)}T${hhmm(d)}`, e_price: b.price_b, e_fee: b.travel_fee_b ?? '' });
+    S.modal = { type: 'edit', id: ds.id };
+    render();
+  },
+
+  async saveBooking() {
+    const f = S.form;
+    if (!f.e_dt) throw new Error('Scegli data e ora.');
+    const price = parseInt(f.e_price, 10);
+    if (Number.isNaN(price) || price < 0) throw new Error('Prezzo non valido.');
+    const fee = f.e_fee === '' || f.e_fee == null ? null : parseInt(f.e_fee, 10);
+    await q(sb.from('bookings').update({ starts_at: new Date(f.e_dt).toISOString(), price_b: price, travel_fee_b: fee }).eq('id', S.modal.id));
+    S.modal = null;
+    await loadBarber(); render();
+    toast('Prenotazione aggiornata.');
+  },
+
+  closeModal() { S.modal = null; render(); },
+
+  async openClient(ds) {
+    S.clientId = ds.id;
+    const [ledger, notes] = await Promise.all([
+      q(sb.from('loyalty_ledger').select('*').eq('client_id', ds.id).order('created_at', { ascending: false }).limit(50)),
+      q(sb.from('client_private').select('notes').eq('client_id', ds.id).maybeSingle())
+    ]);
+    S.data.cd = { ledger };
+    Object.assign(S.form, { notes: notes ? notes.notes || '' : '', pt_amt: '', pt_reason: '' });
+    window.scrollTo(0, 0);
+    render();
+  },
+
+  closeClient() { S.clientId = null; window.scrollTo(0, 0); render(); },
+
+  async ptAdd() { await adjustPoints(1); },
+  async ptSub() { await adjustPoints(-1); },
+
+  async saveNotes() {
+    await q(sb.from('client_private').upsert({ client_id: S.clientId, notes: S.form.notes || '' }));
+    toast('Note salvate.');
+  },
+
+  async toggleDay(ds) {
+    const w = S.data.workdays.find((x) => x.weekday === Number(ds.wd));
+    await q(sb.from('working_days').update({ is_open: !w.is_open }).eq('weekday', w.weekday));
+    await loadCatalog(); render();
+  },
+
+  async saveHours() {
+    const o = S.form.h_open || (S.data.workdays[0].open_time || '09:00').slice(0, 5);
+    const c = S.form.h_close || (S.data.workdays[0].close_time || '19:00').slice(0, 5);
+    if (o >= c) throw new Error("L'apertura deve essere prima della chiusura.");
+    await q(sb.from('working_days').update({ open_time: o, close_time: c }).gte('weekday', 1));
+    await loadCatalog(); render();
+    toast('Orari salvati.');
+  },
+
+  async addOff() {
+    if (!S.form.off_day) throw new Error('Scegli la data.');
+    await q(sb.from('days_off').upsert({ day: S.form.off_day, reason: (S.form.off_reason || '').trim() || null }));
+    S.form.off_day = ''; S.form.off_reason = '';
+    await loadCatalog(); render();
+  },
+
+  async delOff(ds) {
+    await q(sb.from('days_off').delete().eq('day', ds.day));
+    await loadCatalog(); render();
+  },
+
+  async saveZones() {
+    for (const z of S.data.zones) {
+      const v = S.form['z_' + z.id];
+      if (v === undefined) continue;
+      const blank = v === '' || v == null;
+      await q(sb.from('travel_zones').update({ fee_b: blank ? null : parseInt(v, 10), needs_quote: blank }).eq('id', z.id));
+    }
+    await loadCatalog(); render();
+    toast('Trasferta salvata.');
+  },
+
+  newItem(ds) {
+    KINDS[ds.kind].fields.forEach(([k]) => { S.form['m_' + k] = ''; });
+    S.modal = { type: 'item', kind: ds.kind, id: null };
+    render();
+  },
+
+  editItem(ds) {
+    const it = listOf(ds.kind).find((x) => x.id === ds.id);
+    KINDS[ds.kind].fields.forEach(([k]) => { S.form['m_' + k] = it[k]; });
+    S.modal = { type: 'item', kind: ds.kind, id: ds.id };
+    render();
+  },
+
+  async saveItem() {
+    const { kind, id } = S.modal, k = KINDS[kind], payload = {};
+    for (const [key, label, type] of k.fields) {
+      const v = S.form['m_' + key];
+      if (type === 'number') {
+        const n = parseInt(v, 10);
+        if (Number.isNaN(n) || n < 0 || (key === 'duration_min' || key === 'cost_points') && n < 1) throw new Error(`Controlla il campo "${label}".`);
+        payload[key] = n;
+      } else {
+        if (!String(v || '').trim()) throw new Error(`Compila il campo "${label}".`);
+        payload[key] = String(v).trim();
+      }
+    }
+    if (id) await q(sb.from(k.table).update(payload).eq('id', id));
+    else {
+      if (kind !== 'rew') payload.sort_order = listOf(kind).length + 1;
+      await q(sb.from(k.table).insert(payload));
+    }
+    S.modal = null;
+    await loadCatalog(); render();
+  },
+
+  async delItem(ds) {
+    if (!confirm('Eliminare? Le prenotazioni già fatte restano nello storico.')) return;
+    await q(sb.from(KINDS[ds.kind].table).update({ active: false }).eq('id', ds.id));
+    await loadCatalog(); render();
+  }
+};
+
+async function adjustPoints(sign) {
+  const n = Math.abs(parseInt(S.form.pt_amt, 10) || 0);
+  if (!n) throw new Error('Scrivi quanti punti.');
+  const id = S.clientId;
+  await q(sb.from('loyalty_ledger').insert({ client_id: id, delta: sign * n, reason: (S.form.pt_reason || '').trim() || 'Senza motivazione' }));
+  const [ledger, pts] = await Promise.all([
+    q(sb.from('loyalty_ledger').select('*').eq('client_id', id).order('created_at', { ascending: false }).limit(50)),
+    q(sb.from('client_points').select('*').eq('client_id', id).maybeSingle())
+  ]);
+  S.data.cd = { ledger };
+  S.data.pts[id] = pts ? pts.points : 0;
+  Object.assign(S.form, { pt_amt: '', pt_reason: '' });
+  render();
+}
+
+// ---------- EVENTI ----------
+root.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || !actions[el.dataset.act]) return;
+  run(() => actions[el.dataset.act](el.dataset, el));
+});
+
+const bind = (e) => {
+  const k = e.target.dataset && e.target.dataset.bind;
+  if (k) S.form[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+};
+root.addEventListener('input', bind);
+root.addEventListener('change', bind);
+
+root.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'f_pw') run(() => actions.auth());
+});
+
+// ---------- AVVIO ----------
+render();
+bootstrap().catch((err) => {
+  console.error(err);
+  S.loading = false; S.session = null; S.profile = null;
+  render();
+  toast(errMsg(err));
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
