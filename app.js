@@ -1206,8 +1206,19 @@ const actions = {
     Object.assign(S.form, { lat: la, lng: lo, km });
     const z = S.data.zones.find((x) => km >= Number(x.min_km) && (x.max_km == null || km < Number(x.max_km)));
     if (z) S.form.zone = z.id;
+    let found = false;
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=it&lat=${la}&lon=${lo}`, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+      clearTimeout(tm);
+      const ad = (await r.json()).address || {};
+      const road = ad.road || ad.pedestrian || ad.footway || ad.path || ad.residential || '';
+      const city = ad.city || ad.town || ad.village || ad.municipality || ad.hamlet || '';
+      if (road) { S.form.street = [road, ad.house_number].filter(Boolean).join(' '); found = true; }
+      if (city) { S.form.city = city; found = true; }
+    } catch (e) { /* senza rete o servizio non raggiungibile: restano i campi a mano */ }
     render();
-    toast('Posizione trovata. Scrivi comunque indirizzo e civico.');
+    toast(found ? 'Posizione trovata. Controlla via, civico e città: puoi modificarli.' : 'Posizione trovata. Scrivi via e civico a mano.');
   },
 
   async submit() { await createBooking(S.session.user.id, 'pending'); },
