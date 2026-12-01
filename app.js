@@ -343,6 +343,7 @@ async function loadBarber() {
   ]);
   const tiers = {}; const cnotes = {}, approved = {};
   tierRows.forEach((r) => { tiers[r.client_id] = r.tier || 1; approved[r.client_id] = !!r.approved; if (r.notes && r.notes.trim()) cnotes[r.client_id] = r.notes.trim(); });
+  clients.forEach((c) => { if (c.registered !== false && !(c.id in approved)) approved[c.id] = false; });
   const sm = {}; stats.forEach((s) => { sm[s.client_id] = s; });
   const pm = {}; points.forEach((p) => { pm[p.client_id] = p.points; });
   Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy, tiers, tierPrices, tierDiscounts, cnotes, approved, reviews });
