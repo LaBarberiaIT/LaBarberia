@@ -22,7 +22,7 @@ const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const fmtWhen = (iso) => { const d = new Date(iso); return `${DOW[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} · ${hhmm(d)}`; };
 const fmtShort = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`; };
 const q = async (p) => { const { data, error } = await p; if (error) throw error; return data; };
-const STATUS = { pending: 'In attesa', confirmed: 'Confermata', rejected: 'Rifiutata', cancelled: 'Annullata', completed: 'Completata' };
+const STATUS = { pending: 'In attesa', confirmed: 'Confermata', rejected: 'Rifiutata', cancelled: 'Annullata', completed: 'Completata', not_completed: 'Non completata' };
 // stessa regola del database (norm_phone): niente simboli, niente prefisso 39 / 0039
 function normPhone(tel) {
   let d = String(tel || '').replace(/\D/g, '');
@@ -129,15 +129,16 @@ function prefillClient() {
 }
 
 async function loadBarber() {
-  const [bookings, clients, stats, points] = await Promise.all([
-    q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), booking_services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed', 'rejected']).order('starts_at')),
+  const [bookings, clients, stats, points, busy] = await Promise.all([
+    q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), booking_services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed', 'rejected', 'completed', 'not_completed']).order('starts_at')),
     q(sb.from('profiles').select('*').eq('role', 'client').order('full_name')),
     q(sb.from('client_stats').select('*')),
-    q(sb.from('client_points').select('*'))
+    q(sb.from('client_points').select('*')),
+    loadBusy()
   ]);
   const sm = {}; stats.forEach((s) => { sm[s.client_id] = s; });
   const pm = {}; points.forEach((p) => { pm[p.client_id] = p.points; });
-  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm });
+  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy });
 }
 
 async function loadProfile(id) {
@@ -283,7 +284,7 @@ function bookingCard(b, mine) {
   const fee = b.travel_fee_b == null ? 'da concordare' : b.travel_fee_b === 0 ? 'gratis' : B(b.travel_fee_b);
   return `<div class="card">
   <div class="row"><div class="col"><span class="title">${esc(svcNames(b))}</span><span class="gold" style="font-weight:600">${B(b.price_b)}</span></div>
-  <span class="pill ${b.status === 'confirmed' ? 'ok' : ['rejected', 'cancelled'].includes(b.status) ? 'bad' : ''}">${STATUS[b.status]}</span></div>
+  <span class="pill ${b.status === 'confirmed' ? 'ok' : ['rejected', 'cancelled', 'not_completed'].includes(b.status) ? 'bad' : ''}">${STATUS[b.status]}</span></div>
   <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b><span>${esc([a.street, a.city].filter(Boolean).join(', '))}</span><span>Trasferta: ${fee}</span></div>
   ${mine && b.status === 'pending' ? `<button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla richiesta</button>` : ''}
   </div>`;
@@ -323,17 +324,17 @@ function reqCard(b) {
   const c = b.profiles || {}, a = b.addresses || {};
   const fee = b.travel_fee_b == null ? 'trasferta da concordare' : b.travel_fee_b === 0 ? 'trasferta gratis' : `trasferta ${B(b.travel_fee_b)}`;
   const mapQ = a.lat != null ? `${a.lat},${a.lng}` : [a.street, a.city].filter(Boolean).join(', ');
-  const pending = b.status === 'pending', rej = b.status === 'rejected';
+  const pending = b.status === 'pending', rej = b.status === 'rejected', done = b.status === 'completed', nc = b.status === 'not_completed', closed = rej || done || nc;
   return `<div class="card ${pending ? 'hi' : ''}">
   <div class="row"><div class="col"><span class="title">${esc(c.full_name || 'Cliente')}</span><span style="color:var(--soft);font-size:14px">${esc(svcNames(b))} · ${B(b.price_b)}</span></div>
-  <span class="pill ${pending ? '' : rej ? '' : 'ok'}">${pending ? 'Da confermare' : rej ? 'Rifiutata' : 'Confermata'}</span></div>
+  <span class="pill ${pending ? '' : rej || nc ? 'bad' : 'ok'}">${pending ? 'Da confermare' : STATUS[b.status]}</span></div>
   <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b>
   <span>${esc([a.street, a.city].filter(Boolean).join(', '))}${a.notes ? ' · ' + esc(a.notes) : ''}</span>
   <span>${fee}</span>
   <span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQ)}" target="_blank" rel="noopener">Apri in Maps</a>${c.phone ? ` · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</span></div>
   ${b.client_notes ? `<p class="hint">${esc(b.client_notes)}</p>` : ''}
-  ${rej ? `<div class="actions"><button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta comunque</button></div></div>` : `<div class="actions">
-  ${pending ? `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta</button>` : `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="completed">Completata</button>`}
+  ${closed ? `<div class="actions">${rej ? `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta comunque</button>` : `<button class="btn ghost sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Rimetti tra le confermate</button>`}${nc ? `<button class="btn danger sm" data-act="delBooking" data-id="${esc(b.id)}">Elimina dal registro</button>` : ''}</div></div>` : `<div class="actions">
+  ${pending ? `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta</button>` : `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="completed">Completata</button><button class="btn ghost sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="not_completed">Non completata</button>`}
   <button class="btn ghost sm" data-act="editBooking" data-id="${esc(b.id)}">Modifica</button>
   <button class="btn danger sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="${pending ? 'rejected' : 'cancelled'}">${pending ? 'Rifiuta' : 'Annulla'}</button></div></div>`}`;
 }
@@ -341,9 +342,10 @@ function reqCard(b) {
 function requestsView() {
   const all = S.data.bookings;
   const t = S.reqTab || 'pending';
-  const groups = [['pending', 'Da confermare'], ['confirmed', 'Confermate'], ['rejected', 'Rifiutate']];
+  const groups = [['pending', 'Da confermare'], ['confirmed', 'Confermate'], ['completed', 'Completate'], ['not_completed', 'Non completate'], ['rejected', 'Rifiutate']];
   const list = all.filter((b) => b.status === t);
-  const empty = { pending: 'Nessuna richiesta in attesa.', confirmed: 'Nessun appuntamento confermato.', rejected: 'Nessuna richiesta rifiutata.' }[t];
+  if (t !== 'pending' && t !== 'confirmed') list.sort((a, b) => b.starts_at.localeCompare(a.starts_at));
+  const empty = { pending: 'Nessuna richiesta in attesa.', confirmed: 'Nessun appuntamento confermato.', rejected: 'Nessuna richiesta rifiutata.', completed: 'Nessun servizio completato.', not_completed: 'Nessun appuntamento non completato.' }[t];
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
   <button class="btn line" data-act="newBooking">+ Nuovo appuntamento</button>
   <div class="chips" style="flex-wrap:wrap">${groups.map(([k, n]) => `<button class="chip ${t === k ? 'on' : ''}" style="width:auto;padding:0 14px" data-act="reqTab" data-v="${k}"><b style="font-size:14px">${n} (${all.filter((b) => b.status === k).length})</b></button>`).join('')}</div>
@@ -375,6 +377,34 @@ function clientCardView() {
   <section><h3 class="label">Zona pericolosa</h3><button class="btn danger" data-act="deleteClient">Elimina account</button><p class="hint" style="margin-top:8px">Cancella prenotazioni, punti e note. Il cliente potrà registrarsi di nuovo da zero.</p></section></div>`;
 }
 
+function blockGrid() {
+  const days = dayOptions();
+  const f = S.form;
+  if (!days.length) return '<div class="empty">Nessun giorno di lavoro impostato.</div>';
+  if (!f.bl_day || !days.some((d) => isoDay(d) === f.bl_day)) f.bl_day = isoDay(days[0]);
+  const iso = f.bl_day;
+  const d = new Date(iso + 'T12:00:00');
+  const row = S.data.workdays.find((w) => w.weekday === (d.getDay() || 7));
+  const toMin = (t) => { const [h, m] = t.split(':'); return +h * 60 + +m; };
+  const open = toMin(row.open_time), close = toMin(row.close_time);
+  const breaks = [[row.break_start, row.break_end], [row.break2_start, row.break2_end]].filter(([a, b]) => a && b && toMin(b) > toMin(a)).map(([a, b]) => [toMin(a), toMin(b)]);
+  const blk = (S.data.blocked || []).filter((x) => x.day === iso).map((x) => [toMin(x.start_time), toMin(x.end_time)]);
+  const now = Date.now();
+  const cells = [];
+  for (let m = open; m + 60 <= close; m += 60) {
+    if (breaks.some(([a, b]) => m < b && m + 60 > a)) continue;
+    const time = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+    const start = new Date(`${iso}T${time}:00`), end = new Date(start.getTime() + 3600000);
+    const blocked = blk.some(([a, b]) => m < b && m + 60 > a);
+    const booked = (S.data.busy || []).some((b) => start < new Date(b.ends_at) && end > new Date(b.starts_at));
+    const past = start.getTime() < now;
+    cells.push(`<button class="slot ${blocked ? 'on' : ''} ${booked || past ? 'taken' : ''}" ${booked || past ? 'disabled' : ''} data-act="toggleBlock" data-day="${iso}" data-t="${time}" style="${blocked ? 'background:#7A2E2E;border-color:#B44;color:#fff' : ''}">${time}</button>`);
+  }
+  return `<div class="chips">${days.map((x) => `<button class="chip ${iso === isoDay(x) ? 'on' : ''}" data-act="pick" data-k="bl_day" data-v="${isoDay(x)}"><small>${DOW[x.getDay()]}</small><b>${x.getDate()}</b></button>`).join('')}</div>
+  <div class="grid3" style="margin-top:12px">${cells.join('') || '<div class="empty">Nessun orario in questo giorno.</div>'}</div>
+  <p class="hint" style="margin-top:10px">Tocca un orario per bloccarlo (rosso): il cliente lo vede occupato. Tocca di nuovo per sbloccarlo. Gli orari barrati sono già prenotati o passati.</p>`;
+}
+
 function manageView() {
   const d = S.data;
   const hrs = d.workdays[0] || {};
@@ -394,12 +424,7 @@ function manageView() {
   <p class="hint" style="margin-top:8px">Per chiudere a mezzanotte metti 00:00 come chiusura. Gli orari di prenotazione sono ogni ora e saltano le pause. Lascia vuote le pause che non fai.</p>
   <button class="btn ghost sm" style="margin-top:10px" data-act="saveHours">Salva orari</button></section>
   <section><h3 class="label">Blocca orari</h3>
-  ${(d.blocked || []).map((x) => `<div class="opt" style="cursor:default"><span><b>${esc(x.day.split('-').reverse().join('/'))} · ${esc(x.start_time.slice(0, 5))}–${esc(x.end_time.slice(0, 5))}</b><small>${esc(x.reason || '')}</small></span><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delBlock" data-id="${esc(x.id)}">Togli</button></div>`).join('')}
-  ${field('bl_day', 'Giorno', 'type="date"')}
-  <div class="two" style="margin-top:10px">${field('bl_from', 'Dalle', 'type="time"')}${field('bl_to', 'Alle', 'type="time"')}</div>
-  <div style="margin-top:10px">${field('bl_reason', 'Motivo (facoltativo)', 'placeholder="Es. impegno"')}</div>
-  <p class="hint" style="margin-top:8px">Blocca solo quelle ore in quel giorno, gli orari fissi restano uguali. Per mezzanotte metti 00:00.</p>
-  <button class="btn ghost sm" style="margin-top:10px" data-act="addBlock">Blocca</button></section>
+  ${blockGrid()}</section>
   <section><h3 class="label">Giorni di chiusura</h3>
   ${d.daysoff.filter((x) => x.day >= isoDay(new Date())).map((x) => `<div class="opt" style="cursor:default"><span><b>${esc(x.day.split('-').reverse().join('/'))}</b><small>${esc(x.reason || '')}</small></span><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delOff" data-day="${esc(x.day)}">Togli</button></div>`).join('')}
   <div class="two">${field('off_day', 'Data', 'type="date"')}${field('off_reason', 'Motivo', 'placeholder="Ferie"')}</div>
@@ -584,7 +609,7 @@ const actions = {
 
   // barbiere
   async setStatus(ds) {
-    const labels = { rejected: 'Rifiutare la richiesta?', cancelled: "Annullare l'appuntamento?" };
+    const labels = { rejected: 'Rifiutare la richiesta?', cancelled: "Annullare l'appuntamento?", not_completed: 'Segnare come non completato (il cliente non è venuto)?' };
     if (labels[ds.s] && !confirm(labels[ds.s])) return;
     await q(sb.from('bookings').update({ status: ds.s }).eq('id', ds.id));
     await loadBarber(); render();
@@ -640,17 +665,27 @@ const actions = {
     await loadCatalog(); render();
   },
 
-  editData() { S.form.editData = true; render(); },
-
-  async addBlock() {
-    const f = S.form, day = f.bl_day, a = f.bl_from, b = f.bl_to === '00:00' ? '24:00' : f.bl_to;
-    if (!day || !a || !b) throw new Error('Scegli giorno, ora di inizio e ora di fine.');
-    if (a >= b) throw new Error("L'ora di fine deve essere dopo quella di inizio.");
-    await q(sb.from('blocked_slots').insert({ day, start_time: a, end_time: b, reason: (f.bl_reason || '').trim() || null }));
-    Object.assign(f, { bl_from: '', bl_to: '', bl_reason: '' });
-    await loadCatalog(); render();
-    toast('Orario bloccato.');
+  async delBooking(ds) {
+    if (!confirm('Eliminare questo appuntamento dal registro? Non si può annullare.')) return;
+    await q(sb.from('bookings').delete().eq('id', ds.id));
+    await loadBarber(); render();
+    toast('Eliminato dal registro.');
   },
+
+  async toggleBlock(ds) {
+    const day = ds.day, t = ds.t;
+    const m = (x) => { const [h, mi] = x.split(':'); return +h * 60 + +mi; };
+    const hit = (S.data.blocked || []).filter((x) => x.day === day && m(x.start_time) < m(t) + 60 && m(x.end_time) > m(t));
+    if (hit.length) {
+      for (const x of hit) await q(sb.from('blocked_slots').delete().eq('id', x.id));
+    } else {
+      const e = m(t) + 60;
+      await q(sb.from('blocked_slots').insert({ day, start_time: t, end_time: e >= 1440 ? '24:00' : `${pad(Math.floor(e / 60))}:${pad(e % 60)}` }));
+    }
+    await loadCatalog(); render();
+  },
+
+  editData() { S.form.editData = true; render(); },
 
   async delBlock(ds) {
     await q(sb.from('blocked_slots').delete().eq('id', ds.id));
