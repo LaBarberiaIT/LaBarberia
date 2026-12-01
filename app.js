@@ -835,8 +835,8 @@ function bookView() {
     ${forC ? '' : `<div class="two">${field('first', 'Nome', 'autocomplete="given-name" placeholder="Nome"')}${field('last', 'Cognome', 'autocomplete="family-name" placeholder="Cognome"')}</div>`}
     ${field('street', 'Via e numero civico', 'autocomplete="street-address" placeholder="Via e numero civico"')}
     ${field('city', 'Città', 'placeholder="Città"')}
-    <div class="two">${field('hotel', 'Hotel o struttura (facoltativo)', 'placeholder="Es. Hotel Mare"')}${field('room', 'Camera (facoltativo)', 'placeholder="Es. 214"')}</div>
-    ${field('access', 'Istruzioni di accesso (facoltativo)', 'placeholder="Citofono, scala, piano, codice portone"')}
+    ${(forC ? ((S.data.tiers || {})[forC.id] === 4) : !!S.data.touristCode) ? `<div class="two">${field('hotel', 'Hotel o struttura (facoltativo)', 'placeholder="Es. Hotel Mare"')}${field('room', 'Camera (facoltativo)', 'placeholder="Es. 214"')}</div>
+    ${field('access', 'Istruzioni di accesso (facoltativo)', 'placeholder="Citofono, scala, piano, codice portone"')}` : ''}
     <button class="btn line sm" data-act="geo">Usa la mia posizione</button>
   </div></section>
   <section><h3 class="label">Distanza da Focene</h3>
