@@ -22,31 +22,31 @@ const pad = (n) => String(n).padStart(2, '0');
 const rqStyle = document.createElement('style');
 rqStyle.textContent = `
 .rq-tabs{display:flex;flex-direction:column;gap:8px}
-.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:1px solid var(--line);background:var(--s1);color:var(--soft);font:600 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
-.rq-tabs button.on{border-color:var(--gold);color:var(--gold);background:rgba(201,162,75,.1)}
+.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:2px solid #8a6a2a;background:var(--velvet);color:var(--soft);font:600 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
+.rq-tabs button.on{border-color:#FFE08A;color:#FFE08A;background:linear-gradient(180deg,#4a1226,#2d0814);box-shadow:0 0 18px rgba(255,200,90,.45)}
 .rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:var(--line);color:var(--text);font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
-.rq-tabs button.on i{background:var(--gold);color:#0E0E0F}
-.rq-day{font:600 12px Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:20px 2px 10px;display:flex;align-items:center;gap:10px}
-.rq-day::after{content:'';flex:1;height:1px;background:var(--line)}
-.rq{background:var(--s1);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:18px;padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
-.rq.st-confirmed{border-left-color:#5FA777}
+.rq-tabs button.on i{background:var(--goldgrad);color:#3A0D1A}
+.rq-day{font:700 12px 'Cinzel Decorative',serif;letter-spacing:.2em;text-transform:uppercase;color:var(--mut);margin:20px 2px 10px;display:flex;align-items:center;gap:10px}
+.rq-day{color:#FFD66B}.rq-day::before{content:'';width:8px;height:8px;background:#FFE08A;transform:rotate(45deg);box-shadow:0 0 8px #FFD66B}.rq-day::after{content:'';flex:1;height:2px;background:linear-gradient(90deg,#E3B945,transparent)}
+.rq{background:var(--velvet);border:2px solid #C9A24B;border-left:8px solid #FFE08A;border-radius:16px;box-shadow:inset 0 0 0 2px #1c050c,0 10px 24px rgba(0,0,0,.55);padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
+.rq.st-confirmed{border-left-color:#4FD08A}
 .rq.st-rejected,.rq.st-not_completed{border-left-color:#B8574F}
 .rq.st-completed{border-left-color:var(--mut)}
 .rq-top{display:flex;align-items:flex-start;gap:14px}
-.rq-time{font:600 28px 'Playfair Display',serif;color:var(--text);line-height:1}
+.rq-time{font:700 30px 'Playfair Display',serif;color:#FFE08A;line-height:1;text-shadow:0 0 12px rgba(255,200,90,.5)}
 .rq-time small{font:500 13px Inter,sans-serif;color:var(--mut);margin-left:6px}
 .rq-name{font-size:16px;font-weight:600;color:var(--text);margin-top:6px}
 .rq-price{margin-left:auto;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .rq-sv{display:flex;flex-wrap:wrap;gap:6px}
-.rq-sv span{font-size:12.5px;padding:5px 11px;border-radius:999px;background:rgba(201,162,75,.1);border:1px solid rgba(201,162,75,.35);color:var(--gold)}
+.rq-sv span{font-size:12.5px;padding:5px 11px;border-radius:999px;background:rgba(227,185,69,.15);border:1.5px solid #B98A1E;color:#FFE08A}
 .rq-info{display:flex;flex-direction:column;gap:7px;font-size:14px;color:var(--soft);line-height:1.4}
 .rq-info div{display:flex;gap:9px;align-items:flex-start}
 .rq-info svg{flex:0 0 auto;margin-top:2px;color:var(--mut)}
-.rq-note{font-size:13px;color:var(--gold);background:rgba(201,162,75,.08);border-radius:12px;padding:10px 12px}
+.rq-note{font-size:13px;color:#FFE08A;background:rgba(227,185,69,.1);border:1px solid rgba(227,185,69,.35);border-radius:12px;padding:10px 12px}
 .rq-cn{font-size:13px;line-height:1.45;color:#E8C3B8;background:rgba(184,87,79,.12);border:1px solid rgba(184,87,79,.35);border-radius:12px;padding:10px 12px;white-space:pre-wrap}
 .rq-cn b{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#D98E80;margin-bottom:4px}
 .rq-links{display:flex;gap:8px}
-.rq-links a{flex:1;text-align:center;height:40px;line-height:40px;border-radius:12px;border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:14px;font-weight:600;background:var(--s2)}
+.rq-links a{flex:1;text-align:center;height:40px;line-height:40px;border-radius:12px;border:2px solid #8a6a2a;color:var(--text);text-decoration:none;font-size:14px;font-weight:600;background:var(--s2)}
 .rq-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .rq-actions .btn{width:100%}
 .rq-actions .wide{grid-column:1/-1}
@@ -262,15 +262,15 @@ const ICON = {
   sliders: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>'
 };
 
-const logo = (size = 132) => `<svg width="${size}" height="${size}" viewBox="0 0 132 132" role="img" aria-label="Logo La Barberia">
-<defs><clipPath id="pole"><rect x="54" y="32" width="24" height="60" rx="10"/></clipPath></defs>
-<circle cx="66" cy="66" r="62" fill="none" stroke="#C9A24B" stroke-width="1.5"/>
-<circle cx="66" cy="66" r="55" fill="none" stroke="#C9A24B" stroke-opacity="0.4" stroke-width="1"/>
-<g clip-path="url(#pole)"><rect x="54" y="32" width="24" height="60" fill="#17171A"/>
-<g stroke="#C9A24B" stroke-width="6"><path d="M48 40L84 26"/><path d="M48 52L84 38"/><path d="M48 64L84 50"/><path d="M48 76L84 62"/><path d="M48 88L84 74"/><path d="M48 100L84 86"/></g></g>
-<rect x="54" y="32" width="24" height="60" rx="10" fill="none" stroke="#C9A24B" stroke-width="1.5"/>
-<rect x="49" y="24" width="34" height="8" rx="3" fill="#C9A24B"/><rect x="49" y="92" width="34" height="8" rx="3" fill="#C9A24B"/>
-<path d="M40 108h52" stroke="#C9A24B" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const logo = (size = 132) => `<svg viewBox="0 0 132 132" width="${size}" height="${size}" role="img" aria-label="Logo La Barberia"><defs>
+<linearGradient id="lbx-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF3BF"/><stop offset=".4" stop-color="#EBC454"/><stop offset=".7" stop-color="#B98A1E"/><stop offset="1" stop-color="#F5DA80"/></linearGradient>
+<linearGradient id="lbx-gv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF3BF"/><stop offset=".5" stop-color="#E3B945"/><stop offset="1" stop-color="#9A7418"/></linearGradient>
+<linearGradient id="lbx-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A1226"/><stop offset="1" stop-color="#14040A"/></linearGradient>
+<radialGradient id="lbx-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFC95A" stop-opacity=".3"/><stop offset="1" stop-color="#FFC95A" stop-opacity="0"/></radialGradient>
+<clipPath id="lbx-t"><rect width="132" height="132" rx="30"/></clipPath>
+</defs><g clip-path="url(#lbx-t)"><rect width="132" height="132" fill="url(#lbx-tile)"/><ellipse cx="66" cy="66" rx="62" ry="58" fill="url(#lbx-glow)"/></g><rect x="2.5" y="2.5" width="127" height="127" rx="28" fill="none" stroke="url(#lbx-g)" stroke-width="2.4"/><path d="M44 12h44l32 32v44l-32 32H44L12 88V44z" transform="translate(18 18) scale(.78)" fill="none" stroke="url(#lbx-g)" stroke-width="3.6"/><g transform="translate(66 66) scale(.88) translate(-65 -62.5)"><clipPath id="lbx-p3"><rect x="36" y="34" width="20" height="56" rx="9"/></clipPath><rect x="36" y="34" width="20" height="56" rx="9" fill="#F4F1EA"/><g clip-path="url(#lbx-p3)"><path d="M30 36L62 20" stroke="#1F4FBF" stroke-width="7"/><path d="M30 52L62 36" stroke="#D9202F" stroke-width="7"/><path d="M30 68L62 52" stroke="#1F4FBF" stroke-width="7"/><path d="M30 84L62 68" stroke="#D9202F" stroke-width="7"/><path d="M30 100L62 84" stroke="#1F4FBF" stroke-width="7"/><path d="M30 116L62 100" stroke="#D9202F" stroke-width="7"/><path d="M30 132L62 116" stroke="#1F4FBF" stroke-width="7"/></g>
+<rect x="36" y="34" width="20" height="56" rx="9" fill="none" stroke="url(#lbx-gv)" stroke-width="2.6"/><rect x="32" y="27" width="28" height="8" rx="4" fill="url(#lbx-gv)"/><rect x="32" y="89" width="46" height="9" rx="4.5" fill="url(#lbx-gv)"/>
+<g fill="none" stroke="url(#lbx-gv)" stroke-width="7.5" stroke-linecap="square" stroke-linejoin="miter"><path d="M72 38V90M72 38H85C93 38 96 44 96 49 96 55 92 62 85 62H72M72 62H87C95 62 98 68 98 75 98 83 93 90 85 90H72"/></g></g><path d="M106 20l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="url(#lbx-g)"/><path d="M22 104l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z" fill="url(#lbx-g)"/></svg>`;
 
 const nav = (tabs) => `<nav class="nav">${tabs.map(([k, label, icon]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${ICON[icon]}${label}</button>`).join('')}</nav>`;
 const val = (k) => esc(S.form[k] ?? '');
@@ -548,7 +548,7 @@ function view() {
 
 function loginView() {
   return `<div class="screen center">
-  <div class="brandbox">${logo()}<h1 class="brand">LA BARBERIA</h1><p class="tag">Il barbiere a casa tua</p></div>
+  <div class="brandbox">${logo(176)}<h1 class="brand">LA BARBERIA</h1><p class="tag">Il barbiere a casa tua</p></div>
   <div class="stack">
     ${field('tel', 'Numero di telefono', 'type="tel" inputmode="tel" autocomplete="username" placeholder="+39 333 123 4567"')}
     ${field('pw', 'Password', 'type="password" autocomplete="current-password" placeholder="Almeno 6 caratteri"')}
