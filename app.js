@@ -816,7 +816,12 @@ function requestsView() {
     if (key !== lastDay) { body += `<div class="rq-day">${esc(dayLabel(b.starts_at))}</div>`; lastDay = key; }
     body += reqCard(b);
   }
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const soon = all.filter((b) => ['pending', 'confirmed'].includes(b.status) && (() => { const d = new Date(b.starts_at); d.setHours(0, 0, 0, 0); const df = Math.round((d - t0) / 864e5); return df === 0 || df === 1; })()).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  let soonBody = '', ld = '';
+  for (const b of soon) { const k = isoDay(new Date(b.starts_at)); if (k !== ld) { soonBody += `<div class="rq-day">${esc(dayLabel(b.starts_at))}</div>`; ld = k; } soonBody += reqCard(b); }
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
+  ${soon.length ? `<section>${soonBody}</section>` : ''}
   <button class="btn line" data-act="newBooking">+ Nuovo appuntamento</button>
   ${pushBanner()}
   <div class="rq-tabs">${groups.map(([k, n]) => `<button class="${t === k ? 'on' : ''}" data-act="reqTab" data-v="${k}">${n}<i>${all.filter((b) => b.status === k).length}</i></button>`).join('')}</div>
