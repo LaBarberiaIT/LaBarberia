@@ -189,14 +189,17 @@ function clientView() {
   return body + nav(tabs);
 }
 
-function dayOptions() {
+const MAX_DAYS_AHEAD = 3; // il cliente prenota al massimo 3 giorni dopo oggi
+
+function dayOptions(o = {}) {
   const out = [];
-  for (let i = 0; i < 21 && out.length < 14; i++) {
+  const horizon = o.ahead != null ? o.ahead + 1 : 21;
+  for (let i = 0; i < horizon && out.length < 14; i++) {
     const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + i);
     const wd = d.getDay() || 7;
     const row = S.data.workdays.find((w) => w.weekday === wd);
     const off = S.data.daysoff.some((x) => x.day === isoDay(d));
-    if (row && row.is_open && !off) out.push(d);
+    if (row && row.is_open && (!off || o.includeOff)) out.push(d);
   }
   return out;
 }
@@ -242,8 +245,9 @@ function bookView() {
   const chosen = svcs.filter((x) => f.svcs.includes(x.id));
   const dur = chosen.reduce((a, x) => a + x.duration_min, 0);
   const svc = chosen.length ? { duration_min: dur } : null;
-  const days = dayOptions();
-  if (!f.day && days[0]) f.day = isoDay(days[0]);
+  const forClient = !S.bookFor;
+  const days = forClient ? dayOptions({ ahead: MAX_DAYS_AHEAD }) : dayOptions();
+  if ((!f.day || !days.some((d) => isoDay(d) === f.day)) && days[0]) f.day = isoDay(days[0]);
   const slots = slotList(f.day, svc);
   const zone = S.data.zones.find((z) => z.id === f.zone);
   const fee = zone && !zone.needs_quote && zone.fee_b != null ? zone.fee_b : 0;
@@ -256,7 +260,7 @@ function bookView() {
     ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(x.price_b)}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
     ${chosen.length ? `<p class="hint">Durata totale: ${dur} min</p>` : '<p class="hint">Scegli almeno un servizio.</p>'}
   </section>
-  <section><h3 class="label">Giorno</h3>
+  <section><h3 class="label">Giorno${forClient ? ' · fino a ' + MAX_DAYS_AHEAD + ' giorni da oggi' : ''}</h3>
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
   </section>
   <section><h3 class="label">Orario</h3>
@@ -378,11 +382,12 @@ function clientCardView() {
 }
 
 function blockGrid() {
-  const days = dayOptions();
+  const days = dayOptions({ includeOff: true });
   const f = S.form;
   if (!days.length) return '<div class="empty">Nessun giorno di lavoro impostato.</div>';
   if (!f.bl_day || !days.some((d) => isoDay(d) === f.bl_day)) f.bl_day = isoDay(days[0]);
   const iso = f.bl_day;
+  const isOff = S.data.daysoff.some((x) => x.day === iso);
   const d = new Date(iso + 'T12:00:00');
   const row = S.data.workdays.find((w) => w.weekday === (d.getDay() || 7));
   const toMin = (t) => { const [h, m] = t.split(':'); return +h * 60 + +m; };
@@ -400,8 +405,9 @@ function blockGrid() {
     const past = start.getTime() < now;
     cells.push(`<button class="slot ${blocked ? 'on' : ''} ${booked || past ? 'taken' : ''}" ${booked || past ? 'disabled' : ''} data-act="toggleBlock" data-day="${iso}" data-t="${time}" style="${blocked ? 'background:#7A2E2E;border-color:#B44;color:#fff' : ''}">${time}</button>`);
   }
-  return `<div class="chips">${days.map((x) => `<button class="chip ${iso === isoDay(x) ? 'on' : ''}" data-act="pick" data-k="bl_day" data-v="${isoDay(x)}"><small>${DOW[x.getDay()]}</small><b>${x.getDate()}</b></button>`).join('')}</div>
-  <div class="grid3" style="margin-top:12px">${cells.join('') || '<div class="empty">Nessun orario in questo giorno.</div>'}</div>
+  return `<div class="chips">${days.map((x) => `<button class="chip ${iso === isoDay(x) ? 'on' : ''}" style="${S.data.daysoff.some((o) => o.day === isoDay(x)) ? 'opacity:.55;text-decoration:line-through' : ''}" data-act="pick" data-k="bl_day" data-v="${isoDay(x)}"><small>${DOW[x.getDay()]}</small><b>${x.getDate()}</b></button>`).join('')}</div>
+  ${isOff ? '<div class="empty" style="margin-top:12px">Giornata bloccata: il cliente non può prenotare.</div>' : `<div class="grid3" style="margin-top:12px">${cells.join('') || '<div class="empty">Nessun orario in questo giorno.</div>'}</div>`}
+  <button class="btn ${isOff ? 'ghost' : 'danger'} sm" style="margin-top:12px" data-act="toggleDayOff" data-day="${iso}">${isOff ? 'Sblocca la giornata' : 'Blocca tutta la giornata'}</button>
   <p class="hint" style="margin-top:10px">Tocca un orario per bloccarlo (rosso): il cliente lo vede occupato. Tocca di nuovo per sbloccarlo. Gli orari barrati sono già prenotati o passati.</p>`;
 }
 
@@ -672,6 +678,14 @@ const actions = {
     toast('Eliminato dal registro.');
   },
 
+  async toggleDayOff(ds) {
+    const off = S.data.daysoff.some((x) => x.day === ds.day);
+    if (off) await q(sb.from('days_off').delete().eq('day', ds.day));
+    else await q(sb.from('days_off').upsert({ day: ds.day, reason: null }));
+    await loadCatalog(); render();
+    toast(off ? 'Giornata sbloccata.' : 'Giornata bloccata.');
+  },
+
   async toggleBlock(ds) {
     const day = ds.day, t = ds.t;
     const m = (x) => { const [h, mi] = x.split(':'); return +h * 60 + +mi; };
@@ -794,6 +808,7 @@ async function createBooking(clientId, status) {
   const manual = byBarber && f.manual_dt ? new Date(f.manual_dt) : null;
   if (!svc) throw new Error('Scegli almeno un servizio.');
   if (!manual && (!f.day || !f.time)) throw new Error('Scegli giorno e orario.');
+  if (!byBarber && f.day > isoDay(new Date(Date.now() + MAX_DAYS_AHEAD * 864e5))) throw new Error(`Puoi prenotare al massimo ${MAX_DAYS_AHEAD} giorni da oggi.`);
   if (!street) throw new Error("Inserisci l'indirizzo.");
   if (!zone) throw new Error('Scegli la distanza da Focene.');
   if (!byBarber && !(f.first || '').trim()) throw new Error('Inserisci il tuo nome.');
