@@ -30,6 +30,7 @@ function normPhone(tel) {
   else if (d.length > 10 && d.startsWith('39')) d = d.slice(2);
   return d;
 }
+const svcNames = (b) => ((b.booking_services || []).length ? b.booking_services.map((x) => x.name).join(' + ') : (b.services || {}).name || 'Servizio');
 const toEmail = (tel) => `${normPhone(tel)}@${EMAIL_DOMAIN}`;
 
 function errMsg(err) {
@@ -103,7 +104,7 @@ const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString()
 async function loadClient() {
   const uid = S.session.user.id;
   const [bookings, pts, ledger, busy] = await Promise.all([
-    q(sb.from('bookings').select('*, services(name), addresses(street, city, notes)').eq('client_id', uid).order('starts_at', { ascending: false })),
+    q(sb.from('bookings').select('*, services(name), booking_services(name), addresses(street, city, notes)').eq('client_id', uid).order('starts_at', { ascending: false })),
     q(sb.from('client_points').select('points').eq('client_id', uid).maybeSingle()),
     q(sb.from('loyalty_ledger').select('*').eq('client_id', uid).order('created_at', { ascending: false }).limit(30)),
     loadBusy()
@@ -113,7 +114,7 @@ async function loadClient() {
 
 async function loadBarber() {
   const [bookings, clients, stats, points] = await Promise.all([
-    q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed']).order('starts_at')),
+    q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), booking_services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed']).order('starts_at')),
     q(sb.from('profiles').select('*').eq('role', 'client').order('full_name')),
     q(sb.from('client_stats').select('*')),
     q(sb.from('client_points').select('*'))
@@ -219,19 +220,22 @@ function slotGroup(title, list, f) {
 function bookView() {
   const f = S.form;
   const svcs = S.data.services;
-  if (!f.service && svcs[0]) f.service = svcs[0].id;
-  const svc = svcs.find((s) => s.id === f.service);
+  f.svcs = (f.svcs || []).filter((id) => svcs.some((x) => x.id === id));
+  const chosen = svcs.filter((x) => f.svcs.includes(x.id));
+  const dur = chosen.reduce((a, x) => a + x.duration_min, 0);
+  const svc = chosen.length ? { duration_min: dur } : null;
   const days = dayOptions();
   if (!f.day && days[0]) f.day = isoDay(days[0]);
   const slots = slotList(f.day, svc);
   const zone = S.data.zones.find((z) => z.id === f.zone);
   const fee = zone && !zone.needs_quote && zone.fee_b != null ? zone.fee_b : 0;
-  const total = (svc ? svc.price_b : 0) + fee;
+  const total = chosen.reduce((a, x) => a + x.price_b, 0) + fee;
   const forC = S.bookFor ? S.data.clients.find((c) => c.id === S.bookFor) : null;
   return `<div class="screen">
   <div><p class="eyebrow">${forC ? 'Area barbiere' : 'A domicilio'}</p><h2>${forC ? 'Prenota per ' + esc(forC.full_name || 'il cliente') : 'Prenota il tuo taglio'}</h2></div>
-  <section><h3 class="label">Servizio</h3>
-    ${svcs.length ? svcs.map((s) => `<button class="opt ${f.service === s.id ? 'on' : ''}" data-act="pick" data-k="service" data-v="${esc(s.id)}"><span><b>${esc(s.name)}</b><small>${s.duration_min} min</small></span><span class="gold">${B(s.price_b)}</span></button>`).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
+  <section><h3 class="label">Servizi · puoi sceglierne più di uno</h3>
+    ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(x.price_b)}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
+    ${chosen.length ? `<p class="hint">Durata totale: ${dur} min</p>` : '<p class="hint">Scegli almeno un servizio.</p>'}
   </section>
   <section><h3 class="label">Giorno</h3>
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
@@ -259,7 +263,7 @@ function bookingCard(b, mine) {
   const a = b.addresses || {};
   const fee = b.travel_fee_b == null ? 'da concordare' : b.travel_fee_b === 0 ? 'gratis' : B(b.travel_fee_b);
   return `<div class="card">
-  <div class="row"><div class="col"><span class="title">${esc((b.services || {}).name)}</span><span class="gold" style="font-weight:600">${B(b.price_b)}</span></div>
+  <div class="row"><div class="col"><span class="title">${esc(svcNames(b))}</span><span class="gold" style="font-weight:600">${B(b.price_b)}</span></div>
   <span class="pill ${b.status === 'confirmed' ? 'ok' : ['rejected', 'cancelled'].includes(b.status) ? 'bad' : ''}">${STATUS[b.status]}</span></div>
   <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b><span>${esc([a.street, a.city].filter(Boolean).join(', '))}</span><span>Trasferta: ${fee}</span></div>
   ${mine && b.status === 'pending' ? `<button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla richiesta</button>` : ''}
@@ -302,7 +306,7 @@ function reqCard(b) {
   const mapQ = a.lat != null ? `${a.lat},${a.lng}` : [a.street, a.city].filter(Boolean).join(', ');
   const pending = b.status === 'pending';
   return `<div class="card ${pending ? 'hi' : ''}">
-  <div class="row"><div class="col"><span class="title">${esc(c.full_name || 'Cliente')}</span><span style="color:var(--soft);font-size:14px">${esc((b.services || {}).name)} · ${B(b.price_b)}</span></div>
+  <div class="row"><div class="col"><span class="title">${esc(c.full_name || 'Cliente')}</span><span style="color:var(--soft);font-size:14px">${esc(svcNames(b))} · ${B(b.price_b)}</span></div>
   <span class="pill ${pending ? '' : 'ok'}">${pending ? 'Da confermare' : 'Confermata'}</span></div>
   <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b>
   <span>${esc([a.street, a.city].filter(Boolean).join(', '))}${a.notes ? ' · ' + esc(a.notes) : ''}</span>
@@ -462,6 +466,13 @@ const actions = {
     if (ds.tab === 'book' && S.profile.role !== 'barber') { S.data.busy = await loadBusy(); render(); }
   },
 
+  toggleSvc(ds) {
+    const cur = S.form.svcs || [];
+    S.form.svcs = cur.includes(ds.v) ? cur.filter((x) => x !== ds.v) : [...cur, ds.v];
+    S.form.time = null;
+    render();
+  },
+
   pick(ds) {
     S.form[ds.k] = ds.v;
     if (ds.k === 'service' || ds.k === 'day') S.form.time = null;
@@ -490,7 +501,7 @@ const actions = {
   async bookFor(ds) {
     S.data.busy = await loadBusy();
     S.bookFor = ds.id;
-    Object.assign(S.form, { service: null, day: null, time: null, zone: null, street: '', city: '', notes: '', manual_dt: '', lat: null, lng: null, km: null });
+    Object.assign(S.form, { svcs: [], day: null, time: null, zone: null, street: '', city: '', notes: '', manual_dt: '', lat: null, lng: null, km: null });
     window.scrollTo(0, 0);
     render();
   },
@@ -674,11 +685,12 @@ const actions = {
 
 async function createBooking(clientId, status) {
   const f = S.form, byBarber = status === 'confirmed';
-  const svc = S.data.services.find((s) => s.id === f.service);
+  const chosen = S.data.services.filter((x) => (f.svcs || []).includes(x.id));
+  const svc = chosen.length ? { duration_min: chosen.reduce((a, x) => a + x.duration_min, 0), price_b: chosen.reduce((a, x) => a + x.price_b, 0) } : null;
   const zone = S.data.zones.find((z) => z.id === f.zone);
   const name = (f.name || '').trim(), street = (f.street || '').trim();
   const manual = byBarber && f.manual_dt ? new Date(f.manual_dt) : null;
-  if (!svc) throw new Error('Scegli il servizio.');
+  if (!svc) throw new Error('Scegli almeno un servizio.');
   if (!manual && (!f.day || !f.time)) throw new Error('Scegli giorno e orario.');
   if (!street) throw new Error("Inserisci l'indirizzo.");
   if (!zone) throw new Error('Scegli la distanza da Focene.');
@@ -689,8 +701,9 @@ async function createBooking(clientId, status) {
   if (!manual && slotList(f.day, svc).find((x) => x.time === f.time)?.taken) { f.time = null; render(); throw new Error("Quell'orario è appena stato occupato. Scegline un altro."); }
   if (!byBarber && name !== S.profile.full_name) { await q(sb.from('profiles').update({ full_name: name }).eq('id', clientId)); S.profile.full_name = name; }
   const addr = await q(sb.from('addresses').insert({ client_id: clientId, street, city: (f.city || '').trim() || null, notes: (f.notes || '').trim() || null, lat: f.lat ?? null, lng: f.lng ?? null, distance_km: f.km ?? null, zone_id: zone.id }).select().single());
-  await q(sb.from('bookings').insert({ client_id: clientId, service_id: svc.id, address_id: addr.id, starts_at: start.toISOString(), duration_min: svc.duration_min, travel_min: S.data.settings.buffer_min ?? 10, price_b: svc.price_b, travel_fee_b: zone.needs_quote ? null : zone.fee_b, status }));
-  Object.assign(f, { time: null, street: '', city: '', notes: '', lat: null, lng: null, km: null, zone: null, manual_dt: '' });
+  const bk = await q(sb.from('bookings').insert({ client_id: clientId, service_id: chosen[0].id, address_id: addr.id, starts_at: start.toISOString(), duration_min: svc.duration_min, travel_min: S.data.settings.buffer_min ?? 10, price_b: svc.price_b, travel_fee_b: zone.needs_quote ? null : zone.fee_b, status }).select('id').single());
+  await q(sb.from('booking_services').insert(chosen.map((x) => ({ booking_id: bk.id, service_id: x.id, name: x.name, duration_min: x.duration_min, price_b: x.price_b }))));
+  Object.assign(f, { svcs: [], time: null, street: '', city: '', notes: '', lat: null, lng: null, km: null, zone: null, manual_dt: '' });
   window.scrollTo(0, 0);
   if (byBarber) { S.bookFor = null; S.tab = 'req'; await loadBarber(); render(); toast('Appuntamento creato e confermato.'); }
   else { S.tab = 'mine'; await loadClient(); render(); toast('Richiesta inviata! Il barbiere la confermerà a breve.'); }
