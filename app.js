@@ -141,7 +141,7 @@ const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString()
 async function loadClient() {
   const uid = S.session.user.id;
   const [bookings, pts, ledger, busy, prices, discs, products] = await Promise.all([
-    q(sb.from('bookings').select('*, services(name), booking_services(name), booking_products(qty, products(name)), addresses(street, city, notes, zone_id, lat, lng, distance_km)').eq('client_id', uid).order('starts_at', { ascending: false })),
+    q(sb.from('bookings').select('*, services(name), booking_services(name), booking_products(qty, products(name)), addresses(street, city, notes, zone_id, lat, lng, distance_km)').eq('client_id', uid).order('created_at', { ascending: false })),
     q(sb.from('client_points').select('points').eq('client_id', uid).maybeSingle()),
     q(sb.from('loyalty_ledger').select('*').eq('client_id', uid).order('created_at', { ascending: false }).limit(30)),
     loadBusy(),
@@ -686,10 +686,11 @@ const actions = {
 
   async testPush() {
     const { data: { session } } = await sb.auth.getSession();
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/push`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ type: 'test' }) }).catch(() => { throw new Error('Connessione assente.'); });
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/push`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ type: 'test' }) }).catch(() => { throw new Error('La funzione "push" non risponde: controlla che esista con quel nome, che Verify JWT sia disattivato e guarda i Logs in Supabase.'); });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.error || 'Prova non riuscita.');
-    toast(j.sent ? 'Notifica inviata.' : 'Nessun dispositivo registrato: riattiva le notifiche.');
+    if (j.sent) toast('Notifica inviata.');
+    else throw new Error(j.detail || 'Nessun dispositivo registrato: riattiva le notifiche.');
   },
 
   async logout() {
@@ -702,7 +703,8 @@ const actions = {
     S.tab = ds.tab; S.clientId = null; S.modal = null; S.bookFor = null;
     window.scrollTo(0, 0);
     render();
-    if (ds.tab === 'book' && S.profile.role !== 'barber') { S.data.busy = await loadBusy(); render(); }
+    if (ds.tab === 'book' && S.profile.role !== 'barber') { S.data.busy = await loadBusy(); S.data.products = await q(sb.from('products').select('*').eq('active', true).order('sort_order').order('name')); render(); }
+    if (S.profile.role === 'barber' && (ds.tab === 'man' || ds.tab === 'req')) { await loadCatalog(); await loadBarber(); render(); }
   },
 
   toggleSvc(ds) {
