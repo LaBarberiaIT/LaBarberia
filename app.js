@@ -195,17 +195,26 @@ function slotList(iso, svc) {
   const open = toMin(row.open_time), close = toMin(row.close_time);
   const now = Date.now() + 30 * 60000;
   const out = [];
+  const bs = row.break_start ? toMin(row.break_start) : null;
+  const be = row.break_end ? toMin(row.break_end) : null;
+  const hasBreak = bs != null && be != null && be > bs;
   for (let m = open; m + svc.duration_min <= close; m += step) {
+    if (hasBreak && m < be && m + svc.duration_min > bs) continue;
     const time = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
     const start = new Date(`${iso}T${time}:00`);
     const end = new Date(start.getTime() + (svc.duration_min + buf) * 60000);
     const taken = start.getTime() < now || (S.data.busy || []).some((b) => start < new Date(b.ends_at) && end > new Date(b.starts_at));
-    out.push({ time, taken });
+    out.push({ time, taken, part: hasBreak ? (m < bs ? 'm' : 'p') : null });
   }
   return out;
 }
 
 const feeTxt = (z) => (z.needs_quote || z.fee_b == null ? 'Da concordare' : z.fee_b === 0 ? 'Gratis' : B(z.fee_b));
+
+function slotGroup(title, list, f) {
+  if (!list.length) return '';
+  return `${title ? `<p class="hint" style="margin:12px 0 8px">${title}</p>` : ''}<div class="grid3">${list.map((s) => `<button class="slot ${s.taken ? 'taken' : ''} ${f.time === s.time && !s.taken ? 'on' : ''}" ${s.taken ? 'disabled' : ''} data-act="pick" data-k="time" data-v="${s.time}">${s.time}</button>`).join('')}</div>`;
+}
 
 function bookView() {
   const f = S.form;
@@ -228,7 +237,7 @@ function bookView() {
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
   </section>
   <section><h3 class="label">Orario</h3>
-    ${slots.length ? `<div class="grid3">${slots.map((s) => `<button class="slot ${s.taken ? 'taken' : ''} ${f.time === s.time && !s.taken ? 'on' : ''}" ${s.taken ? 'disabled' : ''} data-act="pick" data-k="time" data-v="${s.time}">${s.time}</button>`).join('')}</div><p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
+    ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}<p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
   </section>
   <section><h3 class="label">Dove ti raggiungo</h3><div class="stack">
     ${field('street', 'Indirizzo', 'autocomplete="street-address" placeholder="Via e numero civico"')}
@@ -311,6 +320,7 @@ function requestsView() {
   const pend = all.filter((b) => b.status === 'pending');
   const conf = all.filter((b) => b.status === 'confirmed');
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
+  <button class="btn line" data-act="newBooking">+ Nuovo appuntamento</button>
   <section><h3 class="label">Da confermare (${pend.length})</h3>${pend.length ? pend.map(reqCard).join('') : '<div class="empty">Nessuna richiesta in attesa.</div>'}</section>
   <section><h3 class="label">Confermate (${conf.length})</h3>${conf.length ? conf.map(reqCard).join('') : '<div class="empty">Nessun appuntamento confermato.</div>'}</section></div>`;
 }
@@ -345,10 +355,14 @@ function manageView() {
   const f = S.form;
   if (f.h_open === undefined) f.h_open = (hrs.open_time || '09:00').slice(0, 5);
   if (f.h_close === undefined) f.h_close = (hrs.close_time || '19:00').slice(0, 5);
+  if (f.h_bs === undefined) f.h_bs = (hrs.break_start || '').slice(0, 5);
+  if (f.h_be === undefined) f.h_be = (hrs.break_end || '').slice(0, 5);
   const item = (kind, it, sub) => `<div class="opt" style="cursor:default"><span><b>${esc(it.name)}</b><small>${sub}</small></span><span class="actions"><button class="btn ghost sm" style="width:auto;padding:0 14px" data-act="editItem" data-kind="${kind}" data-id="${esc(it.id)}">Modifica</button><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delItem" data-kind="${kind}" data-id="${esc(it.id)}">Elimina</button></span></div>`;
   return `<div class="screen"><h2>Gestione</h2>
   <section><h3 class="label">Giorni di lavoro</h3><div class="days">${['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map((n, i) => { const w = d.workdays.find((x) => x.weekday === i + 1); return `<button class="day ${w && w.is_open ? '' : 'off'}" data-act="toggleDay" data-wd="${i + 1}">${n}</button>`; }).join('')}</div>
   <div class="two" style="margin-top:14px">${field('h_open', 'Apertura', 'type="time"')}${field('h_close', 'Chiusura', 'type="time"')}</div>
+  <div class="two" style="margin-top:10px">${field('h_bs', 'Pausa dalle', 'type="time"')}${field('h_be', 'Pausa alle', 'type="time"')}</div>
+  <p class="hint" style="margin-top:8px">Mattina e pomeriggio: gli orari di prenotazione saltano la pausa. Lascia vuote le pause se non ne fai.</p>
   <button class="btn ghost sm" style="margin-top:10px" data-act="saveHours">Salva orari</button></section>
   <section><h3 class="label">Giorni di chiusura</h3>
   ${d.daysoff.filter((x) => x.day >= isoDay(new Date())).map((x) => `<div class="opt" style="cursor:default"><span><b>${esc(x.day.split('-').reverse().join('/'))}</b><small>${esc(x.reason || '')}</small></span><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delOff" data-day="${esc(x.day)}">Togli</button></div>`).join('')}
@@ -379,6 +393,11 @@ function modalView() {
     ${field('nc_phone', 'Telefono', 'type="tel" inputmode="tel" placeholder="+39 333 123 4567"')}
     <p class="hint">Quando il cliente aprirà l'app e inserirà questo numero con una password, ritroverà prenotazioni e punti.</p>
     <button class="btn" data-act="saveClient">Salva cliente</button>`;
+  } else if (m.type === 'pickClient') {
+    inner = `<h2 style="font-size:24px">Nuovo appuntamento</h2>
+    <div><label class="fl" for="f_pick_client">Cliente</label><select id="f_pick_client" data-bind="pick_client"><option value="">Scegli un cliente…</option>${S.data.clients.map((c) => `<option value="${esc(c.id)}" ${S.form.pick_client === c.id ? 'selected' : ''}>${esc(c.full_name || 'Senza nome')}${c.phone ? ' · ' + esc(c.phone) : ''}</option>`).join('')}</select></div>
+    <button class="btn" data-act="startBook">Continua</button>
+    <button class="btn line" data-act="newClient">+ Nuovo cliente</button>`;
   } else if (m.type === 'edit') {
     inner = `<h2 style="font-size:24px">Modifica prenotazione</h2>
     ${field('e_dt', 'Data e ora', 'type="datetime-local"')}
@@ -469,6 +488,14 @@ const actions = {
     Object.assign(S.form, { service: null, day: null, time: null, zone: null, street: '', city: '', notes: '', manual_dt: '', lat: null, lng: null, km: null });
     window.scrollTo(0, 0);
     render();
+  },
+
+  newBooking() { S.form.pick_client = ''; S.modal = { type: 'pickClient' }; render(); },
+
+  async startBook() {
+    if (!S.form.pick_client) throw new Error('Scegli un cliente.');
+    S.modal = null;
+    await actions.bookFor({ id: S.form.pick_client });
   },
 
   cancelBookFor() { S.bookFor = null; window.scrollTo(0, 0); render(); },
@@ -566,10 +593,11 @@ const actions = {
   },
 
   async saveHours() {
-    const o = S.form.h_open || (S.data.workdays[0].open_time || '09:00').slice(0, 5);
-    const c = S.form.h_close || (S.data.workdays[0].close_time || '19:00').slice(0, 5);
-    if (o >= c) throw new Error("L'apertura deve essere prima della chiusura.");
-    await q(sb.from('working_days').update({ open_time: o, close_time: c }).gte('weekday', 1));
+    const o = S.form.h_open, c = S.form.h_close, bs = S.form.h_bs || '', be = S.form.h_be || '';
+    if (!o || !c || o >= c) throw new Error("L'apertura deve essere prima della chiusura.");
+    if ((bs && !be) || (!bs && be)) throw new Error('Compila inizio e fine pausa, oppure lasciali vuoti.');
+    if (bs && (bs >= be || bs <= o || be >= c)) throw new Error('La pausa deve stare dentro gli orari di lavoro.');
+    await q(sb.from('working_days').update({ open_time: o, close_time: c, break_start: bs || null, break_end: be || null }).gte('weekday', 1));
     await loadCatalog(); render();
     toast('Orari salvati.');
   },
