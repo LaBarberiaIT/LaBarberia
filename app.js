@@ -20,9 +20,8 @@ const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
 rqStyle.textContent = `
-.rq-tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
-.rq-tabs::-webkit-scrollbar{display:none}
-.rq-tabs button{flex:0 0 auto;height:42px;padding:0 8px 0 15px;border-radius:999px;border:1px solid var(--line);background:var(--s1);color:var(--soft);font:600 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
+.rq-tabs{display:flex;flex-direction:column;gap:8px}
+.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:1px solid var(--line);background:var(--s1);color:var(--soft);font:600 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
 .rq-tabs button.on{border-color:var(--gold);color:var(--gold);background:rgba(201,162,75,.1)}
 .rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:var(--line);color:var(--text);font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
 .rq-tabs button.on i{background:var(--gold);color:#0E0E0F}
@@ -137,13 +136,15 @@ const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString()
 
 async function loadClient() {
   const uid = S.session.user.id;
-  const [bookings, pts, ledger, busy] = await Promise.all([
+  const [bookings, pts, ledger, busy, prices] = await Promise.all([
     q(sb.from('bookings').select('*, services(name), booking_services(name), addresses(street, city, notes, zone_id, lat, lng, distance_km)').eq('client_id', uid).order('starts_at', { ascending: false })),
     q(sb.from('client_points').select('points').eq('client_id', uid).maybeSingle()),
     q(sb.from('loyalty_ledger').select('*').eq('client_id', uid).order('created_at', { ascending: false }).limit(30)),
-    loadBusy()
+    loadBusy(),
+    sb.rpc('my_prices').then((r) => (r.error ? [] : r.data || []))
   ]);
-  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy });
+  const myPrices = {}; prices.forEach((p) => { myPrices[p.service_id] = p.price_b; });
+  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy, myPrices });
   prefillClient();
 }
 
@@ -161,17 +162,22 @@ function prefillClient() {
   }
 }
 
+const loadTierPrices = () => sb.from('service_prices').select('*').then((r) => (r.error ? [] : r.data || []));
+
 async function loadBarber() {
-  const [bookings, clients, stats, points, busy] = await Promise.all([
+  const [bookings, clients, stats, points, busy, tierRows, tierPrices] = await Promise.all([
     q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), booking_services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed', 'rejected', 'completed', 'not_completed']).order('starts_at')),
     q(sb.from('profiles').select('*').eq('role', 'client').order('full_name')),
     q(sb.from('client_stats').select('*')),
     q(sb.from('client_points').select('*')),
-    loadBusy()
+    loadBusy(),
+    sb.from('client_private').select('client_id, tier').then((r) => (r.error ? [] : r.data || [])),
+    loadTierPrices()
   ]);
+  const tiers = {}; tierRows.forEach((r) => { tiers[r.client_id] = r.tier || 1; });
   const sm = {}; stats.forEach((s) => { sm[s.client_id] = s; });
   const pm = {}; points.forEach((p) => { pm[p.client_id] = p.points; });
-  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy });
+  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy, tiers, tierPrices });
 }
 
 async function loadProfile(id) {
@@ -221,6 +227,18 @@ function clientView() {
   const body = S.tab === 'mine' ? mineView() : S.tab === 'pts' ? pointsView() : bookView();
   return body + nav(tabs);
 }
+
+// prezzo di un servizio per la linea del cliente (la linea resta nascosta al cliente)
+function svcPrice(x) {
+  if (S.profile && S.profile.role === 'barber') {
+    const tier = S.bookFor ? ((S.data.tiers || {})[S.bookFor] || 1) : 1;
+    const t = tier > 1 ? (S.data.tierPrices || []).find((p) => p.service_id === x.id && p.tier === tier) : null;
+    return t ? t.price_b : x.price_b;
+  }
+  const m = S.data.myPrices;
+  return m && m[x.id] != null ? m[x.id] : x.price_b;
+}
+const TIER_NAMES = { 1: 'Prima linea', 2: 'Seconda linea', 3: 'Terza linea' };
 
 const MAX_DAYS_AHEAD = 3; // il cliente prenota al massimo 3 giorni dopo oggi
 
@@ -296,7 +314,7 @@ function bookView() {
   if (f.time && slots.find((x) => x.time === f.time)?.taken !== false) f.time = null;
   const zone = S.data.zones.find((z) => z.id === f.zone);
   const fee = zone && !zone.needs_quote && zone.fee_b != null ? zone.fee_b : 0;
-  const total = chosen.reduce((a, x) => a + x.price_b, 0) + fee;
+  const total = chosen.reduce((a, x) => a + svcPrice(x), 0) + fee;
   const forC = S.bookFor ? S.data.clients.find((c) => c.id === S.bookFor) : null;
   const saved = !forC && !f.editData && (f.first || '').trim() && (f.street || '').trim() && zone;
   return `<div class="screen">
@@ -308,7 +326,7 @@ function bookView() {
     ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}<p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.${chosen.length ? '' : ' Dopo aver scelto i servizi gli orari si aggiornano in base alla durata.'}</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
   </section>
   <section><h3 class="label">Servizi · puoi sceglierne più di uno</h3>
-    ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(x.price_b)}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
+    ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(svcPrice(x))}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
     ${chosen.length ? `<p class="hint">Durata totale: ${dur} min</p>` : '<p class="hint">Scegli almeno un servizio.</p>'}
   </section>
   ${forC ? '' : rewardSection(f)}
@@ -433,7 +451,7 @@ function requestsView() {
 function clientsView() {
   const cl = S.data.clients;
   return `<div class="screen"><h2>Clienti</h2><button class="btn line" data-act="newClient">+ Aggiungi cliente</button>
-  ${cl.length ? cl.map((c) => { const st = S.data.stats[c.id] || {}; return `<button class="opt" data-act="openClient" data-id="${esc(c.id)}"><span><b>${esc(c.full_name || 'Senza nome')}</b><small>${esc(c.phone || '')}${c.registered === false ? ' · Da registrare' : ''} · ${st.visits || 0} visite · ${B(st.spent_b || 0)} spesi</small></span><span class="gold" style="font-weight:600">${S.data.pts[c.id] || 0} pt</span></button>`; }).join('') : '<div class="empty">Ancora nessun cliente registrato.</div>'}</div>`;
+  ${cl.length ? cl.map((c) => { const st = S.data.stats[c.id] || {}; return `<button class="opt" data-act="openClient" data-id="${esc(c.id)}"><span><b>${esc(c.full_name || 'Senza nome')}</b><small>${esc(c.phone || '')}${c.registered === false ? ' · Da registrare' : ''}${(S.data.tiers || {})[c.id] > 1 ? ' · ' + TIER_NAMES[S.data.tiers[c.id]] : ''} · ${st.visits || 0} visite · ${B(st.spent_b || 0)} spesi</small></span><span class="gold" style="font-weight:600">${S.data.pts[c.id] || 0} pt</span></button>`; }).join('') : '<div class="empty">Ancora nessun cliente registrato.</div>'}</div>`;
 }
 
 function clientCardView() {
@@ -444,6 +462,7 @@ function clientCardView() {
   return `<div class="screen"><button class="btn link" data-act="closeClient">← Tutti i clienti</button>
   <div class="col"><h2>${esc(c.full_name || 'Senza nome')}</h2><span class="mut" style="font-size:14px">${c.phone ? `<a style="color:var(--gold)" href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</span></div>
   <button class="btn line" data-act="bookFor" data-id="${esc(c.id)}">Prenota per questo cliente</button>
+  <section><h3 class="label">Linea prezzi · visibile solo a te</h3><div class="rq-tabs" style="flex-direction:row">${[1, 2, 3].map((t) => `<button class="${((S.data.tiers || {})[c.id] || 1) === t ? 'on' : ''}" style="justify-content:center;padding:0 6px;font-size:13px" data-act="setTier" data-id="${esc(c.id)}" data-t="${t}">${TIER_NAMES[t]}</button>`).join('')}</div><p class="hint" style="margin-top:8px">Il cliente vedrà i prezzi della linea scelta, senza sapere quale sia.</p></section>
   <div class="stats"><div class="stat"><span>Visite</span><b>${st.visits || 0}</b></div><div class="stat"><span>Speso</span><b>${B(st.spent_b || 0)}</b></div></div>
   <div class="card hi"><span class="label" style="margin:0;color:var(--gold)">Punti fidelity</span>
   <div class="gold" style="font-family:'Playfair Display',serif;font-size:52px;font-weight:600;text-align:center">${S.data.pts[c.id] || 0}</div>
@@ -512,14 +531,14 @@ function manageView() {
   <section><h3 class="label">Trasferta da Focene</h3>
   ${d.zones.map((z) => `<div class="two" style="align-items:end;margin-bottom:10px"><div class="col"><b style="font-weight:500">${esc(z.name)}</b></div><div><label class="fl" for="z_${esc(z.id)}">Costo (B)</label><input id="z_${esc(z.id)}" data-bind="z_${esc(z.id)}" type="number" inputmode="numeric" min="0" placeholder="Da concordare" value="${esc(f['z_' + z.id] ?? (z.needs_quote || z.fee_b == null ? '' : z.fee_b))}"></div></div>`).join('')}
   <p class="hint">Lascia vuoto per "da concordare".</p><button class="btn ghost sm" style="margin-top:10px" data-act="saveZones">Salva trasferta</button></section>
-  <section><h3 class="label">Servizi</h3>${d.services.map((s) => item('svc', s, `${s.duration_min} min · ${B(s.price_b)}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="svc">+ Aggiungi servizio</button></section>
+  <section><h3 class="label">Servizi</h3>${d.services.map((s) => item('svc', s, `${s.duration_min} min · ${B(s.price_b)}${[2, 3].map((t) => { const p = (d.tierPrices || []).find((x) => x.service_id === s.id && x.tier === t); return p ? ` · ${t}ª ${B(p.price_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="svc">+ Aggiungi servizio</button></section>
   <section><h3 class="label">Prodotti in vendita</h3>${d.products.map((p) => item('prod', p, B(p.price_b))).join('')}<button class="btn line sm" data-act="newItem" data-kind="prod">+ Aggiungi prodotto</button></section>
   <section><h3 class="label">Premi fidelity</h3>${d.rewards.map((r) => item('rew', r, `${r.cost_points} punti`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="rew">+ Aggiungi premio</button></section>
   <button class="btn ghost" data-act="logout">Esci</button></div>`;
 }
 
 const KINDS = {
-  svc: { table: 'services', title: 'Servizio', fields: [['name', 'Nome', 'text'], ['duration_min', 'Durata (minuti)', 'number'], ['price_b', 'Prezzo (B)', 'number']] },
+  svc: { table: 'services', title: 'Servizio', fields: [['name', 'Nome', 'text'], ['duration_min', 'Durata (minuti)', 'number'], ['price_b', 'Prezzo prima linea (B)', 'number']] },
   prod: { table: 'products', title: 'Prodotto', fields: [['name', 'Nome', 'text'], ['price_b', 'Prezzo (B)', 'number']] },
   rew: { table: 'rewards', title: 'Premio', fields: [['name', 'Nome', 'text'], ['cost_points', 'Punti necessari', 'number']] }
 };
@@ -549,6 +568,7 @@ function modalView() {
     const k = KINDS[m.kind];
     inner = `<h2 style="font-size:24px">${m.id ? 'Modifica' : 'Nuovo'} ${k.title.toLowerCase()}</h2>
     ${k.fields.map(([key, label, type]) => field('m_' + key, label, `type="${type}" ${type === 'number' ? 'inputmode="numeric" min="0"' : ''}`)).join('')}
+    ${m.kind === 'svc' ? `${field('m_p2', 'Prezzo seconda linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}${field('m_p3', 'Prezzo terza linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}` : ''}
     <button class="btn" data-act="saveItem">Salva</button>`;
   }
   return `<div class="modal"><div class="backdrop" data-act="closeModal"></div><div class="sheet">${inner}<button class="btn ghost" data-act="closeModal">Annulla</button></div></div>`;
@@ -734,6 +754,13 @@ const actions = {
   async ptAdd() { await adjustPoints(1); },
   async ptSub() { await adjustPoints(-1); },
 
+  async setTier(ds) {
+    await q(sb.from('client_private').upsert({ client_id: ds.id, tier: +ds.t }));
+    S.data.tiers = { ...(S.data.tiers || {}), [ds.id]: +ds.t };
+    render();
+    toast(TIER_NAMES[ds.t] + ' impostata.');
+  },
+
   async saveNotes() {
     await q(sb.from('client_private').upsert({ client_id: S.clientId, notes: S.form.notes || '' }));
     toast('Note salvate.');
@@ -833,6 +860,7 @@ const actions = {
 
   newItem(ds) {
     KINDS[ds.kind].fields.forEach(([k]) => { S.form['m_' + k] = ''; });
+    S.form.m_p2 = ''; S.form.m_p3 = '';
     S.modal = { type: 'item', kind: ds.kind, id: null };
     render();
   },
@@ -840,6 +868,7 @@ const actions = {
   editItem(ds) {
     const it = listOf(ds.kind).find((x) => x.id === ds.id);
     KINDS[ds.kind].fields.forEach(([k]) => { S.form['m_' + k] = it[k]; });
+    for (const t of [2, 3]) S.form['m_p' + t] = ((S.data.tierPrices || []).find((p) => p.service_id === it.id && p.tier === t) || {}).price_b ?? '';
     S.modal = { type: 'item', kind: ds.kind, id: ds.id };
     render();
   },
@@ -857,10 +886,24 @@ const actions = {
         payload[key] = String(v).trim();
       }
     }
+    let sid = id;
     if (id) await q(sb.from(k.table).update(payload).eq('id', id));
     else {
       if (kind !== 'rew') payload.sort_order = listOf(kind).length + 1;
-      await q(sb.from(k.table).insert(payload));
+      const row = await q(sb.from(k.table).insert(payload).select('id').single());
+      sid = row.id;
+    }
+    if (kind === 'svc') {
+      for (const t of [2, 3]) {
+        const raw = String(S.form['m_p' + t] ?? '').trim();
+        if (raw === '') await q(sb.from('service_prices').delete().eq('service_id', sid).eq('tier', t));
+        else {
+          const n = parseInt(raw, 10);
+          if (Number.isNaN(n) || n < 0) throw new Error(`Controlla il prezzo della ${t === 2 ? 'seconda' : 'terza'} linea.`);
+          await q(sb.from('service_prices').upsert({ service_id: sid, tier: t, price_b: n }));
+        }
+      }
+      S.data.tierPrices = await loadTierPrices();
     }
     S.modal = null;
     await loadCatalog(); render();
@@ -876,7 +919,7 @@ const actions = {
 async function createBooking(clientId, status) {
   const f = S.form, byBarber = status === 'confirmed';
   const chosen = S.data.services.filter((x) => (f.svcs || []).includes(x.id));
-  const svc = chosen.length ? { duration_min: chosen.reduce((a, x) => a + x.duration_min, 0), price_b: chosen.reduce((a, x) => a + x.price_b, 0) } : null;
+  const svc = chosen.length ? { duration_min: chosen.reduce((a, x) => a + x.duration_min, 0), price_b: chosen.reduce((a, x) => a + svcPrice(x), 0) } : null;
   const zone = S.data.zones.find((z) => z.id === f.zone);
   const name = [(f.first || '').trim(), (f.last || '').trim()].filter(Boolean).join(' '), street = (f.street || '').trim();
   const manual = byBarber && f.manual_dt ? new Date(f.manual_dt) : null;
@@ -899,7 +942,7 @@ async function createBooking(clientId, status) {
     try { await q(sb.rpc('redeem_reward_for_booking', { p_reward: rw.id, p_booking: bk.id })); }
     catch (err) { await sb.from('bookings').update({ status: 'cancelled' }).eq('id', bk.id); await loadClient(); render(); throw new Error('Non è stato possibile usare i punti: ' + errMsg(err)); }
   }
-  await q(sb.from('booking_services').insert(chosen.map((x) => ({ booking_id: bk.id, service_id: x.id, name: x.name, duration_min: x.duration_min, price_b: x.price_b }))));
+  await q(sb.from('booking_services').insert(chosen.map((x) => ({ booking_id: bk.id, service_id: x.id, name: x.name, duration_min: x.duration_min, price_b: svcPrice(x) }))));
   if (byBarber) Object.assign(f, { svcs: [], time: null, street: '', city: '', notes: '', lat: null, lng: null, km: null, zone: null, manual_dt: '' });
   else Object.assign(f, { svcs: [], time: null, editData: false, reward: '' });
   window.scrollTo(0, 0);
