@@ -190,22 +190,21 @@ function slotList(iso, svc) {
   const row = S.data.workdays.find((w) => w.weekday === (d.getDay() || 7));
   if (!row || !row.is_open) return [];
   const st = S.data.settings;
-  const step = st.slot_step_min || 15;
+  const step = 60;
   const buf = st.buffer_min ?? 10;
   const toMin = (t) => { const [h, m] = t.split(':'); return +h * 60 + +m; };
   const open = toMin(row.open_time), close = toMin(row.close_time);
   const now = Date.now() + 30 * 60000;
   const out = [];
-  const bs = row.break_start ? toMin(row.break_start) : null;
-  const be = row.break_end ? toMin(row.break_end) : null;
-  const hasBreak = bs != null && be != null && be > bs;
+  const breaks = [[row.break_start, row.break_end], [row.break2_start, row.break2_end]]
+    .filter(([a, b]) => a && b && toMin(b) > toMin(a)).map(([a, b]) => [toMin(a), toMin(b)]).sort((x, y) => x[0] - y[0]);
   for (let m = open; m + svc.duration_min <= close; m += step) {
-    if (hasBreak && m < be && m + svc.duration_min > bs) continue;
+    if (breaks.some(([a, b]) => m < b && m + svc.duration_min > a)) continue;
     const time = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
     const start = new Date(`${iso}T${time}:00`);
     const end = new Date(start.getTime() + (svc.duration_min + buf) * 60000);
     const taken = start.getTime() < now || (S.data.busy || []).some((b) => start < new Date(b.ends_at) && end > new Date(b.starts_at));
-    out.push({ time, taken, part: hasBreak ? (m < bs ? 'm' : 'p') : null });
+    out.push({ time, taken, part: breaks.length ? 'mps'[breaks.filter(([a]) => m >= a).length] : null });
   }
   return out;
 }
@@ -241,7 +240,7 @@ function bookView() {
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
   </section>
   <section><h3 class="label">Orario</h3>
-    ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}<p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
+    ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}<p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
   </section>
   <section><h3 class="label">Dove ti raggiungo</h3><div class="stack">
     ${field('street', 'Indirizzo', 'autocomplete="street-address" placeholder="Via e numero civico"')}
@@ -361,12 +360,15 @@ function manageView() {
   if (f.h_close === undefined) f.h_close = (hrs.close_time || '19:00').slice(0, 5);
   if (f.h_bs === undefined) f.h_bs = (hrs.break_start || '').slice(0, 5);
   if (f.h_be === undefined) f.h_be = (hrs.break_end || '').slice(0, 5);
+  if (f.h_bs2 === undefined) f.h_bs2 = (hrs.break2_start || '').slice(0, 5);
+  if (f.h_be2 === undefined) f.h_be2 = (hrs.break2_end || '').slice(0, 5);
   const item = (kind, it, sub) => `<div class="opt" style="cursor:default"><span><b>${esc(it.name)}</b><small>${sub}</small></span><span class="actions"><button class="btn ghost sm" style="width:auto;padding:0 14px" data-act="editItem" data-kind="${kind}" data-id="${esc(it.id)}">Modifica</button><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delItem" data-kind="${kind}" data-id="${esc(it.id)}">Elimina</button></span></div>`;
   return `<div class="screen"><h2>Gestione</h2>
   <section><h3 class="label">Giorni di lavoro</h3><div class="days">${['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map((n, i) => { const w = d.workdays.find((x) => x.weekday === i + 1); return `<button class="day ${w && w.is_open ? '' : 'off'}" data-act="toggleDay" data-wd="${i + 1}">${n}</button>`; }).join('')}</div>
   <div class="two" style="margin-top:14px">${field('h_open', 'Apertura', 'type="time"')}${field('h_close', 'Chiusura', 'type="time"')}</div>
-  <div class="two" style="margin-top:10px">${field('h_bs', 'Pausa dalle', 'type="time"')}${field('h_be', 'Pausa alle', 'type="time"')}</div>
-  <p class="hint" style="margin-top:8px">Mattina e pomeriggio: gli orari di prenotazione saltano la pausa. Lascia vuote le pause se non ne fai.</p>
+  <div class="two" style="margin-top:10px">${field('h_bs', 'Pausa 1 dalle', 'type="time"')}${field('h_be', 'Pausa 1 alle', 'type="time"')}</div>
+  <div class="two" style="margin-top:10px">${field('h_bs2', 'Pausa 2 dalle', 'type="time"')}${field('h_be2', 'Pausa 2 alle', 'type="time"')}</div>
+  <p class="hint" style="margin-top:8px">Gli orari di prenotazione sono ogni ora e saltano le pause. Lascia vuote le pause che non fai.</p>
   <button class="btn ghost sm" style="margin-top:10px" data-act="saveHours">Salva orari</button></section>
   <section><h3 class="label">Giorni di chiusura</h3>
   ${d.daysoff.filter((x) => x.day >= isoDay(new Date())).map((x) => `<div class="opt" style="cursor:default"><span><b>${esc(x.day.split('-').reverse().join('/'))}</b><small>${esc(x.reason || '')}</small></span><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delOff" data-day="${esc(x.day)}">Togli</button></div>`).join('')}
@@ -609,11 +611,14 @@ const actions = {
   },
 
   async saveHours() {
-    const o = S.form.h_open, c = S.form.h_close, bs = S.form.h_bs || '', be = S.form.h_be || '';
+    const o = S.form.h_open, c = S.form.h_close, bs = S.form.h_bs || '', be = S.form.h_be || '', bs2 = S.form.h_bs2 || '', be2 = S.form.h_be2 || '';
     if (!o || !c || o >= c) throw new Error("L'apertura deve essere prima della chiusura.");
     if ((bs && !be) || (!bs && be)) throw new Error('Compila inizio e fine pausa, oppure lasciali vuoti.');
-    if (bs && (bs >= be || bs <= o || be >= c)) throw new Error('La pausa deve stare dentro gli orari di lavoro.');
-    await q(sb.from('working_days').update({ open_time: o, close_time: c, break_start: bs || null, break_end: be || null }).gte('weekday', 1));
+    if ((bs2 && !be2) || (!bs2 && be2)) throw new Error('Compila inizio e fine della seconda pausa, oppure lasciali vuoti.');
+    if (bs && (bs >= be || bs <= o || be >= c)) throw new Error('La pausa 1 deve stare dentro gli orari di lavoro.');
+    if (bs2 && (bs2 >= be2 || bs2 <= o || be2 >= c)) throw new Error('La pausa 2 deve stare dentro gli orari di lavoro.');
+    if (bs && bs2 && bs2 < be && be2 > bs) throw new Error('Le due pause non possono sovrapporsi.');
+    await q(sb.from('working_days').update({ open_time: o, close_time: c, break_start: bs || null, break_end: be || null, break2_start: bs2 || null, break2_end: be2 || null }).gte('weekday', 1));
     await loadCatalog(); render();
     toast('Orari salvati.');
   },
