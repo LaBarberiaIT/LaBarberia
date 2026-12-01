@@ -211,7 +211,6 @@ async function bootstrap() {
   await loadCatalog();
   if (S.profile.role === 'barber') await loadBarber();
   else {
-    if (S.justRegistered) { S.justRegistered = false; await sb.rpc('accept_privacy'); }
     S.approved = await sb.rpc('my_status').then((r) => (r.error ? true : r.data));
     await loadClient();
   }
@@ -260,15 +259,6 @@ function gcalUrl(b) {
   return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('La Barberia · ' + svcNames(b))}&dates=${icsDate(b.starts_at)}/${icsDate(end)}&location=${encodeURIComponent(bookingPlace(b))}`;
 }
 
-// ----- informativa privacy -----
-const PRIVACY = [
-  ['Chi tratta i tuoi dati', "Il titolare del trattamento è La Barberia, il barbiere a domicilio che usa questa app. Per qualsiasi richiesta sui tuoi dati scrivi o chiama direttamente il barbiere."],
-  ['Quali dati raccogliamo', 'Numero di telefono, nome e cognome, indirizzo di casa (e, se lo consenti, la posizione per calcolare la distanza), prenotazioni, servizi e prodotti scelti, punti fedeltà e note di servizio inserite dal barbiere.'],
-  ['Perché', "Per gestire le prenotazioni a domicilio, il calcolo dei prezzi e della trasferta, la carta fedeltà e le notifiche sugli appuntamenti. Il consenso che dai alla registrazione è la base di questo trattamento."],
-  ['A chi vanno', 'Solo al barbiere. I dati sono conservati su un servizio cloud (Supabase) con accesso protetto; non vengono venduti né usati per pubblicità.'],
-  ['Per quanto tempo', 'Finché mantieni il tuo account. Puoi cancellarlo quando vuoi dalla sezione Profilo: prenotazioni, punti e indirizzi vengono eliminati.'],
-  ['I tuoi diritti', 'Puoi chiedere di vedere, correggere o cancellare i tuoi dati, e revocare il consenso, in qualsiasi momento: dal Profilo oppure contattando il barbiere.']
-];
 
 // ---------- NOTIFICHE ----------
 const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -358,15 +348,10 @@ function statsView() {
 }
 
 // ---------- GIRO 2: PROFILO E PRIVACY ----------
-function privacyHtml() {
-  return `<h2 style="font-size:24px">Informativa privacy</h2>${PRIVACY.map(([t, x]) => `<div><p class="label" style="margin-bottom:4px">${t}</p><p class="hint" style="color:var(--soft)">${x}</p></div>`).join('')}`;
-}
-
 function profileView() {
   return `<div class="screen"><h2>Profilo</h2>
   <div class="card"><div class="col"><span class="title">${esc(S.profile.full_name || 'Cliente')}</span><span class="mut" style="font-size:14px">${esc(S.profile.phone || '')}</span></div></div>
   <section><h3 class="label">Notifiche</h3>${pushBanner()}</section>
-  <section><h3 class="label">Privacy</h3><button class="btn line" data-act="openPrivacy">Leggi l'informativa privacy</button></section>
   <section><h3 class="label">Account</h3><button class="btn ghost" data-act="logout">Esci</button>
   <button class="btn danger" style="margin-top:10px" data-act="deleteAccount">Elimina il mio account</button>
   <p class="hint" style="margin-top:8px">Cancella per sempre prenotazioni, punti e indirizzi. Potrai registrarti di nuovo da zero.</p></section></div>`;
@@ -394,8 +379,6 @@ function loginView() {
   <div class="stack">
     ${field('tel', 'Numero di telefono', 'type="tel" inputmode="tel" autocomplete="username" placeholder="+39 333 123 4567"')}
     ${field('pw', 'Password', 'type="password" autocomplete="current-password" placeholder="Almeno 6 caratteri"')}
-    <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.45;color:var(--soft)"><input type="checkbox" data-bind="consent" ${S.form.consent ? 'checked' : ''} style="width:20px;height:20px;flex:0 0 auto;margin-top:1px"><span>Se è la tua prima volta: ho letto l'informativa privacy e acconsento al trattamento dei miei dati.</span></label>
-    <button class="btn link" style="min-height:0;height:auto;padding:0;text-align:left" data-act="openPrivacy">Leggi l'informativa privacy</button>
     <button class="btn" data-act="auth">Entra</button>
     <p class="hint">Prima volta? Bastano numero e password: il tuo account si crea da solo e il barbiere lo approva.</p>
   </div></div>`;
@@ -682,6 +665,7 @@ function clientCardView() {
   return `<div class="screen"><button class="btn link" data-act="closeClient">← Tutti i clienti</button>
   <div class="col"><h2>${esc(c.full_name || 'Senza nome')}</h2><span class="mut" style="font-size:14px">${c.phone ? `<a style="color:var(--gold)" href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</span></div>
   <button class="btn line" data-act="bookFor" data-id="${esc(c.id)}">Prenota per questo cliente</button>
+  <button class="btn ghost" data-act="openEditClient" data-id="${esc(c.id)}">Modifica nome e telefono</button>
   <section><h3 class="label">Linea prezzi · visibile solo a te</h3><div class="rq-tabs" style="flex-direction:row">${[1, 2, 3].map((t) => `<button class="${((S.data.tiers || {})[c.id] || 1) === t ? 'on' : ''}" style="justify-content:center;padding:0 6px;font-size:13px" data-act="setTier" data-id="${esc(c.id)}" data-t="${t}">${TIER_NAMES[t]}</button>`).join('')}</div><p class="hint" style="margin-top:8px">Il cliente vedrà i prezzi della linea scelta, senza sapere quale sia.</p></section>
   <div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="stat"><span>Visite</span><b>${st.visits || 0}</b></div><div class="stat"><span>Speso</span><b>${B(st.spent_b || 0)}</b></div><div class="stat"><span>Non venuti</span><b style="${noShows(c.id) ? 'color:#D98E80' : ''}">${noShows(c.id)}</b></div></div>
   ${c.registered !== false && (S.data.approved || {})[c.id] === false ? `<div class="card hi"><b>Account non ancora approvato</b><button class="btn sm" style="margin-top:10px" data-act="approve" data-id="${esc(c.id)}">Approva</button></div>` : ''}
@@ -775,8 +759,12 @@ function modalView() {
     ${field('nc_phone', 'Telefono', 'type="tel" inputmode="tel" placeholder="+39 333 123 4567"')}
     <p class="hint">Quando il cliente aprirà l'app e inserirà questo numero con una password, ritroverà prenotazioni e punti.</p>
     <button class="btn" data-act="saveClient">Salva cliente</button>`;
-  } else if (m.type === 'privacy') {
-    inner = privacyHtml();
+  } else if (m.type === 'editclient') {
+    inner = `<h2 style="font-size:24px">Modifica cliente</h2>
+    ${field('ec_name', 'Nome e cognome', 'placeholder="Nome e cognome"')}
+    ${field('ec_phone', 'Telefono', 'type="tel" inputmode="tel" placeholder="+39 333 123 4567"')}
+    <p class="hint">Se il cliente ha già un account, cambia anche il numero con cui entra: avvisalo tu del nuovo numero.</p>
+    <button class="btn" data-act="saveEditClient">Salva</button>`;
   } else if (m.type === 'resetpw') {
     inner = `<h2 style="font-size:24px">Nuova password</h2>
     ${field('rp_pw', 'Password per ' + esc((S.data.clients.find((c) => c.id === m.id) || {}).full_name || 'il cliente'), 'type="text" autocomplete="off" placeholder="Almeno 6 caratteri"')}
@@ -826,7 +814,6 @@ const actions = {
     const { error } = await sb.auth.signInWithPassword({ email, password: pw });
     if (error) {
       if (!/invalid login credentials/i.test(error.message)) throw error;
-      if (!S.form.consent) throw new Error("Per registrarti spunta la casella dell'informativa privacy. Se hai già un account, controlla numero e password.");
       // primo accesso: l'account lo crea una funzione sicura su Supabase, senza email
       const res = await fetch(`${SUPABASE_URL}/functions/v1/register`, {
         method: 'POST',
@@ -838,7 +825,6 @@ const actions = {
       if (!res.ok) throw new Error(out.error || 'Registrazione non riuscita. Riprova tra un attimo.');
       const again = await sb.auth.signInWithPassword({ email, password: pw });
       if (again.error) throw again.error;
-      S.justRegistered = true;
     }
     S.loading = true; render();
     try {
@@ -890,8 +876,6 @@ const actions = {
     if (b) download('appuntamento-la-barberia.ics', icsFor(b), 'text/calendar');
   },
 
-  openPrivacy() { S.modal = { type: 'privacy' }; render(); },
-
   async checkApproval() {
     const ok = await sb.rpc('my_status').then((r) => (r.error ? true : r.data));
     if (ok) { S.loading = true; render(); await bootstrap(); } else toast('Non ancora approvato.');
@@ -907,6 +891,26 @@ const actions = {
     Object.assign(S, { session: null, profile: null, form: {}, data: {}, modal: null, clientId: null, loading: false, approved: null, pushDone: false });
     render();
     toast('Account eliminato.');
+  },
+
+  openEditClient(ds) {
+    const c = S.data.clients.find((x) => x.id === ds.id);
+    if (!c) return;
+    S.form.ec_name = c.full_name || ''; S.form.ec_phone = c.phone || '';
+    S.modal = { type: 'editclient', id: c.id };
+    render();
+  },
+
+  async saveEditClient() {
+    const name = (S.form.ec_name || '').trim(), phone = (S.form.ec_phone || '').trim();
+    if (!name) throw new Error('Scrivi il nome del cliente.');
+    if (normPhone(phone).length < 8) throw new Error('Inserisci un numero di telefono valido.');
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/account`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ action: 'edit_client', client_id: S.modal.id, full_name: name, phone }) }).catch(() => { throw new Error('Connessione assente. Controlla internet e riprova.'); });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || 'Modifica non riuscita.'); }
+    S.modal = null;
+    await loadBarber(); render();
+    toast('Cliente aggiornato.');
   },
 
   openReset(ds) { S.form.rp_pw = ''; S.modal = { type: 'resetpw', id: ds.id }; render(); },
