@@ -57,6 +57,129 @@ const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const fmtWhen = (iso) => { const d = new Date(iso); return `${DOW[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} · ${hhmm(d)}`; };
 const fmtShort = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`; };
 const q = async (p) => { const { data, error } = await p; if (error) throw error; return data; };
+// ---------- QR CODE (byte mode, correzione errori M, versioni 1-10) ----------
+const QR_EC = [null, [10, 1, 16, 0, 0], [16, 1, 28, 0, 0], [26, 1, 44, 0, 0], [18, 2, 32, 0, 0], [24, 2, 43, 0, 0], [16, 4, 27, 0, 0], [18, 4, 31, 0, 0], [22, 2, 38, 2, 39], [22, 3, 36, 2, 37], [26, 4, 43, 1, 44]];
+const QR_ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+const QR_EXP = new Array(512), QR_LOG = new Array(256);
+(() => { let x = 1; for (let i = 0; i < 255; i++) { QR_EXP[i] = x; QR_LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11d; } for (let i = 255; i < 512; i++) QR_EXP[i] = QR_EXP[i - 255]; })();
+const qrMul = (a, b) => (a && b ? QR_EXP[QR_LOG[a] + QR_LOG[b]] : 0);
+function qrRs(data, n) {
+  let g = [1];
+  for (let i = 0; i < n; i++) { const ng = new Array(g.length + 1).fill(0); g.forEach((c, j) => { ng[j] ^= c; ng[j + 1] ^= qrMul(c, QR_EXP[i]); }); g = ng; }
+  const r = new Array(n).fill(0);
+  data.forEach((d) => { const f = d ^ r[0]; r.shift(); r.push(0); if (f) for (let j = 0; j < n; j++) r[j] ^= qrMul(g[j + 1], f); });
+  return r;
+}
+function qrMatrix(text) {
+  const bytes = Array.from(new TextEncoder().encode(text));
+  let ver = 0;
+  for (let v = 1; v <= 10; v++) { const e = QR_EC[v]; const cap = e[1] * e[2] + e[3] * e[4]; if (bytes.length + 2 + (v > 9 ? 1 : 0) <= cap) { ver = v; break; } }
+  if (!ver) throw new Error('Link troppo lungo per il QR.');
+  const [ecn, b1, d1, b2, d2] = QR_EC[ver];
+  const total = b1 * d1 + b2 * d2;
+  const bits = [];
+  const put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+  put(4, 4); put(bytes.length, ver > 9 ? 16 : 8); bytes.forEach((b) => put(b, 8));
+  put(0, Math.min(4, total * 8 - bits.length));
+  while (bits.length % 8) bits.push(0);
+  const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+  for (let p = 0; cw.length < total; p++) cw.push(p % 2 ? 0x11 : 0xec);
+  const blocks = []; let pos = 0;
+  for (let i = 0; i < b1 + b2; i++) { const len = i < b1 ? d1 : d2; const d = cw.slice(pos, pos + len); pos += len; blocks.push({ d, e: qrRs(d, ecn) }); }
+  const out = [];
+  for (let i = 0; i < Math.max(d1, d2); i++) blocks.forEach((b) => { if (i < b.d.length) out.push(b.d[i]); });
+  for (let i = 0; i < ecn; i++) blocks.forEach((b) => out.push(b.e[i]));
+  const n = ver * 4 + 17;
+  const M = Array.from({ length: n }, () => new Array(n).fill(null));
+  const fn = Array.from({ length: n }, () => new Array(n).fill(false));
+  const set = (r, c, v) => { if (r >= 0 && c >= 0 && r < n && c < n) { M[r][c] = v; fn[r][c] = true; } };
+  const finder = (r0, c0) => { for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) { const on = r >= 0 && r <= 6 && c >= 0 && c <= 6 && (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4)); set(r0 + r, c0 + c, on); } };
+  finder(0, 0); finder(0, n - 7); finder(n - 7, 0);
+  for (let i = 8; i < n - 8; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  const al = QR_ALIGN[ver];
+  al.forEach((r) => al.forEach((c) => {
+    if ((r === 6 && c === 6) || (r === 6 && c === al[al.length - 1]) || (c === 6 && r === al[al.length - 1])) return;
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) set(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+  }));
+  set(n - 8, 8, true);
+  for (let i = 0; i < 9; i++) { if (!fn[8][i]) set(8, i, false); if (!fn[i][8]) set(i, 8, false); }
+  for (let i = 0; i < 8; i++) { if (!fn[8][n - 1 - i]) set(8, n - 1 - i, false); if (!fn[n - 1 - i][8]) set(n - 1 - i, 8, false); }
+  if (ver >= 7) {
+    let rem = ver; for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >> 11) * 0x1f25);
+    const vi = (ver << 12) | rem;
+    for (let i = 0; i < 18; i++) { const v = ((vi >> i) & 1) === 1; const a = n - 11 + (i % 3), b = Math.floor(i / 3); set(b, a, v); set(a, b, v); }
+  }
+  const dbits = []; out.forEach((b) => put2(b)); function put2(b) { for (let i = 7; i >= 0; i--) dbits.push((b >> i) & 1); }
+  const masks = [(r, c) => (r + c) % 2 === 0, (r) => r % 2 === 0, (r, c) => c % 3 === 0, (r, c) => (r + c) % 3 === 0, (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0, (r, c) => ((r * c) % 2) + ((r * c) % 3) === 0, (r, c) => (((r * c) % 2) + ((r * c) % 3)) % 2 === 0, (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0];
+  const build = (mk) => {
+    const G = M.map((row) => row.slice());
+    let k = 0, up = true;
+    for (let c = n - 1; c > 0; c -= 2) {
+      if (c === 6) c--;
+      for (let i = 0; i < n; i++) {
+        const r = up ? n - 1 - i : i;
+        for (let j = 0; j < 2; j++) { const cc = c - j; if (!fn[r][cc]) { let v = k < dbits.length ? dbits[k] === 1 : false; k++; if (masks[mk](r, cc)) v = !v; G[r][cc] = v; } }
+      }
+      up = !up;
+    }
+    let f = (0 << 3) | mk; let rem = f; for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >> 9) * 0x537);
+    const fmt = ((f << 10) | rem) ^ 0x5412;
+    const bit = (i) => ((fmt >> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) G[i][8] = bit(i);
+    G[7][8] = bit(6); G[8][8] = bit(7); G[8][7] = bit(8);
+    for (let i = 9; i < 15; i++) G[8][14 - i] = bit(i);
+    for (let i = 0; i < 8; i++) G[8][n - 1 - i] = bit(i);
+    for (let i = 8; i < 15; i++) G[n - 15 + i][8] = bit(i);
+    G[n - 8][8] = true;
+    return G;
+  };
+  const penalty = (G) => {
+    let p = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < n; i++) {
+        let run = 1;
+        for (let j = 1; j < n; j++) {
+          const a = pass ? G[j][i] : G[i][j], b = pass ? G[j - 1][i] : G[i][j - 1];
+          if (a === b) { run++; if (run === 5) p += 3; else if (run > 5) p++; } else run = 1;
+        }
+      }
+    }
+    for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) if (G[r][c] === G[r][c + 1] && G[r][c] === G[r + 1][c] && G[r][c] === G[r + 1][c + 1]) p += 3;
+    const pat = [true, false, true, true, true, false, true, false, false, false, false], rev = pat.slice().reverse();
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) for (let j = 0; j <= n - 11; j++) {
+      let a = true, b = true;
+      for (let k = 0; k < 11; k++) { const v = pass ? G[j + k][i] : G[i][j + k]; if (v !== pat[k]) a = false; if (v !== rev[k]) b = false; }
+      if (a || b) p += 40;
+    }
+    let dark = 0; G.forEach((row) => row.forEach((v) => { if (v) dark++; }));
+    p += Math.floor(Math.abs((dark * 100) / (n * n) - 50) / 5) * 10;
+    return p;
+  };
+  let best = null, bp = Infinity;
+  for (let mk = 0; mk < 8; mk++) { const G = build(mk); const p = penalty(G); if (p < bp) { bp = p; best = G; } }
+  return best;
+}
+function qrSvg(text, px = 360) {
+  const G = qrMatrix(text), n = G.length, q = 4;
+  let d = ''; G.forEach((row, r) => row.forEach((v, c) => { if (v) d += `M${c + q} ${r + q}h1v1h-1z`; }));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + q * 2} ${n + q * 2}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+// ---------- RECENSIONI (solo stelle) ----------
+const starsHtml = (n) => `<span style="color:var(--gold);letter-spacing:2px;white-space:nowrap">${'★'.repeat(n)}<span style="color:var(--line)">${'★'.repeat(5 - n)}</span></span>`;
+const reviewOf = (id) => (S.data.reviews || []).find((r) => r.booking_id === id);
+const loadReviews = () => sb.from('reviews').select('booking_id, client_id, stars, created_at').then((r) => (r.error ? [] : r.data || []));
+function reviewBanner() {
+  if (!S.profile || S.profile.role === 'barber') return '';
+  const b = (S.data.bookings || []).filter((x) => x.status === 'completed' && !reviewOf(x.id) && Date.now() - new Date(x.starts_at).getTime() < 30 * 86400000)
+    .sort((a, c) => c.starts_at.localeCompare(a.starts_at))[0];
+  if (!b) return '';
+  return `<div class="card hi"><div class="col"><span class="title">Com'è andata?</span><span class="mut" style="font-size:13px">${esc(svcNames(b))} · ${esc(fmtWhen(b.starts_at))}</span></div>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">${[1, 2, 3, 4, 5].map((n) => `<button class="btn line" style="padding:12px 0;font-size:22px;color:var(--gold)" data-act="rate" data-id="${esc(b.id)}" data-s="${n}" aria-label="${n} stelle">${n}★</button>`).join('')}</div>
+  <p class="hint">Tocca da 1 a 5 stelle. Lo vede solo il barbiere.</p></div>`;
+}
+const appLink = () => location.origin + location.pathname.replace(/index\.html$/, '');
+
 const STATUS = { pending: 'In attesa', confirmed: 'Confermata', rejected: 'Rifiutata', cancelled: 'Annullata', completed: 'Completata', not_completed: 'Non completata' };
 // stessa regola del database (norm_phone): niente simboli, niente prefisso 39 / 0039
 function normPhone(tel) {
@@ -140,18 +263,19 @@ const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString()
 
 async function loadClient() {
   const uid = S.session.user.id;
-  const [bookings, pts, ledger, busy, prices, discs, products] = await Promise.all([
+  const [bookings, pts, ledger, busy, prices, discs, products, reviews] = await Promise.all([
     q(sb.from('bookings').select('*, services(name), booking_services(name), booking_products(qty, products(name)), addresses(street, city, notes, zone_id, lat, lng, distance_km)').eq('client_id', uid).order('created_at', { ascending: false })),
     q(sb.from('client_points').select('points').eq('client_id', uid).maybeSingle()),
     q(sb.from('loyalty_ledger').select('*').eq('client_id', uid).order('created_at', { ascending: false }).limit(30)),
     loadBusy(),
     sb.rpc('my_prices').then((r) => (r.error ? [] : r.data || [])),
     sb.rpc('my_discounts').then((r) => (r.error ? [] : r.data || [])),
-    q(sb.from('products').select('*').eq('active', true).order('sort_order').order('name'))
+    q(sb.from('products').select('*').eq('active', true).order('sort_order').order('name')),
+    loadReviews()
   ]);
   const myDiscounts = {}; discs.forEach((d) => { myDiscounts[d.reward_id] = d.discount_b; });
   const myPrices = {}; prices.forEach((p) => { myPrices[p.service_id] = p.price_b; });
-  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy, myPrices, myDiscounts, products });
+  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy, myPrices, myDiscounts, products, reviews });
   if (!S.pushDone) { S.pushDone = true; ensurePush(); }
   prefillClient();
 }
@@ -174,7 +298,7 @@ const loadTierDiscounts = () => sb.from('reward_discounts').select('*').then((r)
 const loadTierPrices = () => sb.from('service_prices').select('*').then((r) => (r.error ? [] : r.data || []));
 
 async function loadBarber() {
-  const [bookings, clients, stats, points, busy, tierRows, tierPrices, tierDiscounts] = await Promise.all([
+  const [bookings, clients, stats, points, busy, tierRows, tierPrices, tierDiscounts, reviews] = await Promise.all([
     q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), booking_services(name), booking_products(qty, products(name)), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed', 'rejected', 'completed', 'not_completed']).order('starts_at')),
     q(sb.from('profiles').select('*').eq('role', 'client').order('full_name')),
     q(sb.from('client_stats').select('*')),
@@ -182,13 +306,14 @@ async function loadBarber() {
     loadBusy(),
     sb.from('client_private').select('client_id, tier, notes, approved').then(async (r) => (r.error ? ((await sb.from('client_private').select('client_id, tier, notes')).data || []).map((x) => ({ ...x, approved: true })) : r.data || [])),
     loadTierPrices(),
-    loadTierDiscounts()
+    loadTierDiscounts(),
+    loadReviews()
   ]);
   const tiers = {}; const cnotes = {}, approved = {};
   tierRows.forEach((r) => { tiers[r.client_id] = r.tier || 1; approved[r.client_id] = !!r.approved; if (r.notes && r.notes.trim()) cnotes[r.client_id] = r.notes.trim(); });
   const sm = {}; stats.forEach((s) => { sm[s.client_id] = s; });
   const pm = {}; points.forEach((p) => { pm[p.client_id] = p.points; });
-  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy, tiers, tierPrices, tierDiscounts, cnotes, approved });
+  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy, tiers, tierPrices, tierDiscounts, cnotes, approved, reviews });
   if (!S.pushDone) { S.pushDone = true; ensurePush(); }
 }
 
@@ -331,6 +456,19 @@ function statsFor(p) {
   return { total: rows.reduce((t, x) => t + earn(x), 0), n: rows.length, svc: top(svc), prod: top(prod), cli: Object.values(cli).sort((x, y) => y.v - x.v).slice(0, 5) };
 }
 
+function reviewsSection() {
+  const rv = S.data.reviews || [];
+  if (!rv.length) return `<section><h3 class="label">Recensioni · visibili solo a te</h3><div class="empty">Ancora nessuna recensione.<br>Arrivano quando il cliente valuta un servizio completato.</div></section>`;
+  const avg = rv.reduce((a, r) => a + r.stars, 0) / rv.length;
+  const dist = [5, 4, 3, 2, 1].map((n) => ({ n, c: rv.filter((r) => r.stars === n).length }));
+  const last = rv.slice().sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 8);
+  const nm = (id) => ((S.data.clients || []).find((c) => c.id === id) || {}).full_name || 'Cliente';
+  return `<section><h3 class="label">Recensioni · visibili solo a te</h3>
+  <div class="card"><div class="row"><div class="col"><span class="gold" style="font-size:34px;font-weight:700">${avg.toFixed(1).replace('.', ',')}</span><span class="mut" style="font-size:13px">${rv.length} ${rv.length === 1 ? 'recensione' : 'recensioni'}</span></div>${starsHtml(Math.round(avg))}</div>
+  ${dist.map((d) => `<div style="display:flex;align-items:center;gap:10px;font-size:13px"><span style="width:26px;color:var(--soft)">${d.n} ★</span><div style="flex:1;height:8px;border-radius:4px;background:var(--bg);overflow:hidden"><div style="width:${(d.c / rv.length) * 100}%;height:100%;background:var(--gold)"></div></div><span style="width:22px;text-align:right;color:var(--soft)">${d.c}</span></div>`).join('')}</div>
+  <h3 class="label" style="margin-top:14px">Ultime</h3>${last.map((r) => `<div class="opt" style="cursor:default"><span><b>${esc(nm(r.client_id))}</b><small>${esc(fmtWhen(r.created_at))}</small></span>${starsHtml(r.stars)}</div>`).join('')}</section>`;
+}
+
 function statsView() {
   const f = S.form;
   const per = f.st_p || 'day';
@@ -344,7 +482,8 @@ function statsView() {
   <p class="hint">Contano solo gli appuntamenti segnati come completati, trasferta inclusa.</p>
   <section><h3 class="label">Servizi più venduti · ${names[per].toLowerCase()}</h3>${list(cur.svc, 'volte')}</section>
   <section><h3 class="label">Prodotti più venduti · ${names[per].toLowerCase()}</h3>${list(cur.prod, 'pezzi')}</section>
-  <section><h3 class="label">Migliori clienti · ${names[per].toLowerCase()}</h3>${list(cur.cli, 'visite')}</section></div>`;
+  <section><h3 class="label">Migliori clienti · ${names[per].toLowerCase()}</h3>${list(cur.cli, 'visite')}</section>
+  ${reviewsSection()}</div>`;
 }
 
 // ---------- GIRO 2: PROFILO E PRIVACY ----------
@@ -503,7 +642,7 @@ function bookView() {
   const total = base - disc + prodTotal + fee;
   const forC = S.bookFor ? S.data.clients.find((c) => c.id === S.bookFor) : null;
   const saved = !forC && !f.editData && (f.first || '').trim() && (f.street || '').trim() && zone;
-  return `<div class="screen">
+  return `<div class="screen">${reviewBanner()}
   <div><p class="eyebrow">${forC ? 'Area barbiere' : 'A domicilio'}</p><h2>${forC ? 'Prenota per ' + esc(forC.full_name || 'il cliente') : 'Prenota il tuo taglio'}</h2></div>
   <section><h3 class="label">Giorno${forClient ? ' · fino a ' + MAX_DAYS_AHEAD + ' giorni da oggi' : ''}</h3>
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
@@ -543,7 +682,7 @@ function bookingCard(b, mine) {
   return `<div class="card">
   <div class="row"><div class="col"><span class="title">${esc(svcNames(b))}</span>${prodList(b).length ? `<span style="color:var(--soft);font-size:13px">+ ${esc(prodList(b).join(', '))}</span>` : ''}<span class="gold" style="font-weight:600">${B(b.price_b)}${b.discount_b ? `<small class="mut" style="font-weight:400"> · premio −${b.discount_b} B</small>` : ''}</span></div>
   <span class="pill ${b.status === 'confirmed' ? 'ok' : ['rejected', 'cancelled', 'not_completed'].includes(b.status) ? 'bad' : ''}">${STATUS[b.status]}</span></div>
-  <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b><span>${esc([a.street, a.city].filter(Boolean).join(', '))}</span><span>Trasferta: ${fee}</span></div>
+  <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b><span>${esc([a.street, a.city].filter(Boolean).join(', '))}</span><span>Trasferta: ${fee}</span>${mine && b.status === 'completed' && reviewOf(b.id) ? `<span>La tua valutazione: ${starsHtml(reviewOf(b.id).stars)}</span>` : ''}</div>
   ${mine && ['pending', 'confirmed'].includes(b.status) && new Date(b.starts_at).getTime() > Date.now() ? `<div class="rq-actions" style="margin-top:12px">
     <button class="btn ghost sm" data-act="openMove" data-id="${esc(b.id)}">Sposta</button>
     ${b.status === 'pending' ? `<button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla richiesta</button>` : `<button class="btn ghost sm" data-act="addIcs" data-id="${esc(b.id)}">Calendario</button>`}
@@ -553,7 +692,7 @@ function bookingCard(b, mine) {
 
 function mineView() {
   const list = S.data.bookings;
-  return `<div class="screen"><h2>Le mie prenotazioni</h2>${pushBanner()}
+  return `<div class="screen"><h2>Le mie prenotazioni</h2>${pushBanner()}${reviewBanner()}
   ${list.length ? list.map((b) => bookingCard(b, true)).join('') : '<div class="empty">Non hai ancora prenotazioni.<br>Vai su Prenota per la prima.</div>'}</div>`;
 }
 
@@ -601,7 +740,7 @@ function reqCard(b) {
   return `<div class="rq st-${b.status}">
   <div class="rq-top">
     <div><div class="rq-time">${hm(st)}<small>– ${hm(en)}</small></div><div class="rq-name">${esc(c.full_name || 'Cliente')}</div></div>
-    <div class="rq-price"><span class="pill ${pending ? '' : rej || nc ? 'bad' : 'ok'}">${STATUS[b.status]}</span><span class="gold" style="font-weight:600">${B(b.price_b)}</span>${b.discount_b ? `<small class="mut" style="font-size:12px">premio −${b.discount_b} B incluso</small>` : ''}</div>
+    <div class="rq-price"><span class="pill ${pending ? '' : rej || nc ? 'bad' : 'ok'}">${STATUS[b.status]}</span><span class="gold" style="font-weight:600">${B(b.price_b)}</span>${b.discount_b ? `<small class="mut" style="font-size:12px">premio −${b.discount_b} B incluso</small>` : ''}${done && reviewOf(b.id) ? starsHtml(reviewOf(b.id).stars) : ''}</div>
   </div>
   <div class="rq-sv">${names.map((n) => `<span>${esc(n)}</span>`).join('')}${prodList(b).map((n) => `<span style="background:rgba(255,255,255,.05);border-color:var(--line);color:var(--soft)">+ ${esc(n)}</span>`).join('')}</div>
   <div class="rq-info">
@@ -738,6 +877,7 @@ function manageView() {
   <p class="hint">Lascia vuoto per "da concordare".</p><button class="btn ghost sm" style="margin-top:10px" data-act="saveZones">Salva trasferta</button></section>
   <section><h3 class="label">Servizi</h3>${d.services.map((s) => item('svc', s, `${s.duration_min} min · ${B(s.price_b)}${[2, 3].map((t) => { const p = (d.tierPrices || []).find((x) => x.service_id === s.id && x.tier === t); return p ? ` · ${t}ª ${B(p.price_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="svc">+ Aggiungi servizio</button></section>
   <section><h3 class="label">Prodotti in vendita</h3>${d.products.map((p) => item('prod', p, `${B(p.price_b)} · ${(p.stock ?? 0) > 0 ? p.stock + ' disponibili' : 'esaurito (il cliente non lo vede)'}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="prod">+ Aggiungi prodotto</button></section>
+  <section><h3 class="label">Condividi l'app</h3><button class="btn" data-act="openShare">Link e QR code</button><p class="hint" style="margin-top:8px">Per mandare l'app su WhatsApp o stampare il QR sul biglietto da visita.</p></section>
   <section><h3 class="label">Backup dati</h3><div class="stack"><button class="btn line" data-act="exportJson">Scarica backup completo (.json)</button><button class="btn line" data-act="exportCsv">Scarica clienti, prenotazioni e punti (.csv)</button></div><p class="hint" style="margin-top:8px">Fallo ogni tanto e conserva i file in un posto sicuro.</p></section>
   <section><h3 class="label">Premi fidelity</h3>${d.rewards.map((r) => item('rew', r, `${r.cost_points} punti${r.service_id ? ' · richiede ' + esc((d.services.find((x) => x.id === r.service_id) || {}).name || 'servizio') : ''} · sconto ${B(r.discount_b || 0)}${[2, 3].map((t) => { const p = (d.tierDiscounts || []).find((x) => x.reward_id === r.id && x.tier === t); return p ? ` · ${t}ª ${B(p.discount_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="rew">+ Aggiungi premio</button></section>
   <button class="btn ghost" data-act="logout">Esci</button></div>`;
@@ -765,6 +905,16 @@ function modalView() {
     ${field('ec_phone', 'Telefono', 'type="tel" inputmode="tel" placeholder="+39 333 123 4567"')}
     <p class="hint">Se il cliente ha già un account, cambia anche il numero con cui entra: avvisalo tu del nuovo numero.</p>
     <button class="btn" data-act="saveEditClient">Salva</button>`;
+  } else if (m.type === 'share') {
+    const link = appLink();
+    let svg = ''; try { svg = qrSvg(link, 260); } catch (e) { svg = '<p class="hint">Link troppo lungo per il QR.</p>'; }
+    inner = `<h2 style="font-size:24px">Condividi l'app</h2>
+    <div style="display:flex;justify-content:center"><div style="background:#fff;padding:6px;border-radius:14px;line-height:0">${svg}</div></div>
+    <div class="card" style="padding:12px;word-break:break-all;font-size:14px;color:var(--soft);text-align:center">${esc(link)}</div>
+    <button class="btn" data-act="shareApp">Condividi il link</button>
+    <button class="btn line" data-act="copyLink">Copia il link</button>
+    <button class="btn line" data-act="downloadQr">Scarica il QR da stampare</button>
+    <p class="hint">Chi lo inquadra o apre il link può registrarsi: l'account lo approvi tu.</p>`;
   } else if (m.type === 'resetpw') {
     inner = `<h2 style="font-size:24px">Nuova password</h2>
     ${field('rp_pw', 'Password per ' + esc((S.data.clients.find((c) => c.id === m.id) || {}).full_name || 'il cliente'), 'type="text" autocomplete="off" placeholder="Almeno 6 caratteri"')}
@@ -992,6 +1142,7 @@ const actions = {
     if (S.profile.role === 'barber' && (ds.tab === 'man' || ds.tab === 'req' || ds.tab === 'ag' || ds.tab === 'cli')) { await loadCatalog(); await loadBarber(); render(); }
     if (S.profile.role === 'barber' && ds.tab === 'st') {
       S.data.done = await fetchAll(() => sb.from('bookings').select('starts_at, price_b, travel_fee_b, client_id, profiles(full_name), booking_services(name, price_b), booking_products(qty, unit_price_b, products(name))').eq('status', 'completed').order('starts_at'));
+      S.data.reviews = await loadReviews();
       render();
     }
   },
@@ -1109,6 +1260,43 @@ const actions = {
   },
 
   closeModal() { S.modal = null; render(); },
+
+  async rate(ds) {
+    const n = Number(ds.s);
+    const { error } = await sb.rpc('submit_review', { p_booking: ds.id, p_stars: n });
+    if (error) throw new Error(error.message);
+    await loadClient(); render();
+    toast('Grazie per la recensione!');
+  },
+
+  openShare() { S.modal = { type: 'share' }; render(); },
+  async shareApp() {
+    const link = appLink();
+    if (navigator.share) { try { await navigator.share({ title: 'La Barberia', text: 'Prenota il tuo taglio a domicilio con La Barberia:', url: link }); } catch (e) { /* annullato */ } return; }
+    await actions.copyLink();
+  },
+  async copyLink() {
+    const link = appLink();
+    try { await navigator.clipboard.writeText(link); toast('Link copiato.'); }
+    catch (e) { window.prompt('Copia il link:', link); }
+  },
+  async downloadQr() {
+    const svg = qrSvg(appLink(), 1200);
+    const blob = new Blob([svg], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 1200;
+      const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 1200, 1200); ctx.imageSmoothingEnabled = false; ctx.drawImage(img, 0, 0, 1200, 1200);
+      const png = await new Promise((res) => cv.toBlob(res, 'image/png'));
+      if (!png) throw new Error('png');
+      const u2 = URL.createObjectURL(png);
+      const a = document.createElement('a'); a.href = u2; a.download = 'la-barberia-qr.png'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u2), 4000);
+    } catch (e) { download('la-barberia-qr.svg', svg, 'image/svg+xml'); }
+    finally { URL.revokeObjectURL(url); }
+    toast('QR scaricato.');
+  },
 
   async openClient(ds) {
     S.clientId = ds.id;
