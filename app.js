@@ -530,7 +530,7 @@ function profileView() {
   <div class="card"><div class="col"><span class="title">${esc(S.profile.full_name || 'Cliente')}</span><span class="mut" style="font-size:14px">${esc(S.profile.phone || '')}</span></div></div>
   ${installGuide('full')}
   ${pushOk() && Notification.permission === 'granted' ? `<section><h3 class="label">Notifiche</h3>${pushBanner()}</section>` : ''}
-  <section><h3 class="label">Condividi</h3><button class="btn line" data-act="openShare">Condividi l'app</button><p class="hint" style="margin-top:8px">Manda il link o il QR a un amico: potrà registrarsi e prenotare.</p></section>
+  <section><h3 class="label">Condividi</h3><button class="btn line" data-act="openShare">Condividi l'app</button><p class="hint" style="margin-top:8px">Manda il link o il QR a un amico: scaricando l'app riceve 100 punti.</p></section>
   <section><h3 class="label">Account</h3><button class="btn ghost" data-act="logout">Esci</button>
   <button class="btn danger" style="margin-top:10px" data-act="deleteAccount">Elimina il mio account</button>
   <p class="hint" style="margin-top:8px">Cancella per sempre prenotazioni, punti e indirizzi. Potrai registrarti di nuovo da zero.</p></section></div>`;
@@ -559,6 +559,7 @@ function loginView() {
     ${field('tel', 'Numero di telefono', 'type="tel" inputmode="tel" autocomplete="username" placeholder="+39 333 123 4567"')}
     ${field('pw', 'Password', 'type="password" autocomplete="current-password" placeholder="Almeno 6 caratteri"')}
     <button class="btn" data-act="auth">Entra</button>
+    ${PROMO100}
     <p class="hint">Prima volta? Bastano numero e password: il tuo account si crea da solo e il barbiere lo approva.</p>
   </div></div>`;
 }
@@ -586,7 +587,9 @@ function rewardDiscount(r) {
   const m = S.data.myDiscounts;
   return m && m[r.id] != null ? m[r.id] : (r.discount_b || 0);
 }
-const TIER_NAMES = { 1: 'Prima linea', 2: 'Seconda linea', 3: 'Terza linea' };
+const TIER_NAMES = { 1: 'Linea clienti', 2: 'Linea amici stretti', 3: 'Linea cugini e familiari', 4: 'Linea turista' };
+const TIER_SHORT = { 2: 'amici', 3: 'cugini', 4: 'turista' };
+const PROMO100 = '<div class="card hi" style="text-align:center"><b class="gold" style="font-size:17px">Scarica l\'app per ottenere 100 punti</b><div class="hint" style="margin-top:4px">Registrati e ricevi subito il bonus benvenuto.</div></div>';
 
 const MAX_DAYS_AHEAD = 3; // il cliente prenota al massimo 3 giorni dopo oggi
 
@@ -725,7 +728,7 @@ function bookingCard(b, mine) {
   <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b><span>${esc([a.street, a.city].filter(Boolean).join(', '))}</span><span>Trasferta: ${fee}</span>${mine && b.status === 'completed' && reviewOf(b.id) ? `<span>La tua valutazione: ${starsHtml(reviewOf(b.id).stars)}</span>` : ''}</div>
   ${mine && ['pending', 'confirmed'].includes(b.status) && new Date(b.starts_at).getTime() > Date.now() ? `<div class="rq-actions" style="margin-top:12px">
     <button class="btn ghost sm" data-act="openMove" data-id="${esc(b.id)}">Sposta</button>
-    ${b.status === 'pending' ? `<button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla richiesta</button>` : `<button class="btn ghost sm" data-act="addIcs" data-id="${esc(b.id)}">Calendario</button>`}
+    ${b.status === 'pending' ? `<button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla richiesta</button>` : `<button class="btn ghost sm" data-act="addIcs" data-id="${esc(b.id)}">Calendario</button><button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla appuntamento</button>`}
     ${b.status === 'confirmed' ? `<a class="btn ghost sm wide" style="text-decoration:none;display:flex;align-items:center;justify-content:center" href="${gcalUrl(b)}" target="_blank" rel="noopener">Aggiungi a Google Calendar</a>` : ''}</div>` : ''}
   </div>`;
 }
@@ -856,7 +859,7 @@ function clientCardView() {
   <div class="col"><h2>${esc(c.full_name || 'Senza nome')}</h2><span class="mut" style="font-size:14px">${c.phone ? `<a style="color:var(--gold)" href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</span></div>
   <button class="btn line" data-act="bookFor" data-id="${esc(c.id)}">Prenota per questo cliente</button>
   <button class="btn ghost" data-act="openEditClient" data-id="${esc(c.id)}">Modifica nome e telefono</button>
-  <section><h3 class="label">Linea prezzi · visibile solo a te</h3><div class="rq-tabs" style="flex-direction:row">${[1, 2, 3].map((t) => `<button class="${((S.data.tiers || {})[c.id] || 1) === t ? 'on' : ''}" style="justify-content:center;padding:0 6px;font-size:13px" data-act="setTier" data-id="${esc(c.id)}" data-t="${t}">${TIER_NAMES[t]}</button>`).join('')}</div><p class="hint" style="margin-top:8px">Il cliente vedrà i prezzi della linea scelta, senza sapere quale sia.</p></section>
+  <section><h3 class="label">Linea prezzi · visibile solo a te</h3><div class="rq-tabs" style="flex-direction:row;flex-wrap:wrap">${[1, 2, 3, 4].map((t) => `<button class="${((S.data.tiers || {})[c.id] || 1) === t ? 'on' : ''}" style="justify-content:center;padding:6px 8px;font-size:13px;text-align:center;height:auto;min-height:48px;width:calc(50% - 4px)" data-act="setTier" data-id="${esc(c.id)}" data-t="${t}">${TIER_NAMES[t]}</button>`).join('')}</div><p class="hint" style="margin-top:8px">Il cliente vedrà i prezzi della linea scelta, senza sapere quale sia.</p></section>
   <div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="stat"><span>Visite</span><b>${st.visits || 0}</b></div><div class="stat"><span>Speso</span><b>${B(st.spent_b || 0)}</b></div><div class="stat"><span>Non venuti</span><b style="${noShows(c.id) ? 'color:#D98E80' : ''}">${noShows(c.id)}</b></div></div>
   ${c.registered !== false && (S.data.approved || {})[c.id] === false ? `<div class="card hi"><b>Account non ancora approvato</b><button class="btn sm" style="margin-top:10px" data-act="approve" data-id="${esc(c.id)}">Approva</button></div>` : ''}
   <div class="card hi"><span class="label" style="margin:0;color:var(--gold)">Punti fidelity</span>
@@ -926,18 +929,18 @@ function manageView() {
   <section><h3 class="label">Trasferta da Focene</h3>
   ${d.zones.map((z) => `<div class="two" style="align-items:end;margin-bottom:10px"><div class="col"><b style="font-weight:500">${esc(z.name)}</b></div><div><label class="fl" for="z_${esc(z.id)}">Costo (B)</label><input id="z_${esc(z.id)}" data-bind="z_${esc(z.id)}" type="number" inputmode="numeric" min="0" placeholder="Da concordare" value="${esc(f['z_' + z.id] ?? (z.needs_quote || z.fee_b == null ? '' : z.fee_b))}"></div></div>`).join('')}
   <p class="hint">Lascia vuoto per "da concordare".</p><button class="btn ghost sm" style="margin-top:10px" data-act="saveZones">Salva trasferta</button></section>
-  <section><h3 class="label">Servizi</h3>${d.services.map((s) => item('svc', s, `${s.duration_min} min · ${B(s.price_b)}${[2, 3].map((t) => { const p = (d.tierPrices || []).find((x) => x.service_id === s.id && x.tier === t); return p ? ` · ${t}ª ${B(p.price_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="svc">+ Aggiungi servizio</button></section>
+  <section><h3 class="label">Servizi</h3>${d.services.map((s) => item('svc', s, `${s.duration_min} min · ${B(s.price_b)}${[2, 3, 4].map((t) => { const p = (d.tierPrices || []).find((x) => x.service_id === s.id && x.tier === t); return p ? ` · ${TIER_SHORT[t]} ${B(p.price_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="svc">+ Aggiungi servizio</button></section>
   <section><h3 class="label">Prodotti in vendita</h3>${d.products.map((p) => item('prod', p, `${B(p.price_b)} · ${(p.stock ?? 0) > 0 ? p.stock + ' disponibili' : 'esaurito (il cliente non lo vede)'}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="prod">+ Aggiungi prodotto</button></section>
   <section><h3 class="label">Condividi l'app</h3><button class="btn" data-act="openShare">Link e QR code</button><p class="hint" style="margin-top:8px">Per mandare l'app su WhatsApp o stampare il QR sul biglietto da visita.</p></section>
   <section><h3 class="label">Backup dati</h3><div class="stack"><button class="btn line" data-act="exportJson">Scarica backup completo (.json)</button><button class="btn line" data-act="exportCsv">Scarica clienti, prenotazioni e punti (.csv)</button></div><p class="hint" style="margin-top:8px">Fallo ogni tanto e conserva i file in un posto sicuro.</p></section>
-  <section><h3 class="label">Premi fidelity</h3>${d.rewards.map((r) => item('rew', r, `${r.cost_points} punti${r.service_id ? ' · richiede ' + esc((d.services.find((x) => x.id === r.service_id) || {}).name || 'servizio') : ''} · sconto ${B(r.discount_b || 0)}${[2, 3].map((t) => { const p = (d.tierDiscounts || []).find((x) => x.reward_id === r.id && x.tier === t); return p ? ` · ${t}ª ${B(p.discount_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="rew">+ Aggiungi premio</button></section>
+  <section><h3 class="label">Premi fidelity</h3>${d.rewards.map((r) => item('rew', r, `${r.cost_points} punti${r.service_id ? ' · richiede ' + esc((d.services.find((x) => x.id === r.service_id) || {}).name || 'servizio') : ''} · sconto ${B(r.discount_b || 0)}${[2, 3, 4].map((t) => { const p = (d.tierDiscounts || []).find((x) => x.reward_id === r.id && x.tier === t); return p ? ` · ${TIER_SHORT[t]} ${B(p.discount_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="rew">+ Aggiungi premio</button></section>
   <button class="btn ghost" data-act="logout">Esci</button></div>`;
 }
 
 const KINDS = {
-  svc: { table: 'services', title: 'Servizio', fields: [['name', 'Nome', 'text'], ['duration_min', 'Durata (minuti)', 'number'], ['price_b', 'Prezzo prima linea (B)', 'number']] },
+  svc: { table: 'services', title: 'Servizio', fields: [['name', 'Nome', 'text'], ['duration_min', 'Durata (minuti)', 'number'], ['price_b', 'Prezzo linea clienti (B)', 'number']] },
   prod: { table: 'products', title: 'Prodotto', fields: [['name', 'Nome', 'text'], ['price_b', 'Prezzo (B)', 'number'], ['stock', 'Quantità disponibile', 'number']] },
-  rew: { table: 'rewards', title: 'Premio', fields: [['name', 'Nome', 'text'], ['cost_points', 'Punti necessari', 'number'], ['discount_b', 'Sconto prima linea (B)', 'number']] }
+  rew: { table: 'rewards', title: 'Premio', fields: [['name', 'Nome', 'text'], ['cost_points', 'Punti necessari', 'number'], ['discount_b', 'Sconto linea clienti (B)', 'number']] }
 };
 const listOf = (kind) => ({ svc: S.data.services, prod: S.data.products, rew: S.data.rewards }[kind]);
 
@@ -950,6 +953,11 @@ function modalView() {
     ${field('nc_phone', 'Telefono', 'type="tel" inputmode="tel" placeholder="+39 333 123 4567"')}
     <p class="hint">Quando il cliente aprirà l'app e inserirà questo numero con una password, ritroverà prenotazioni e punti.</p>
     <button class="btn" data-act="saveClient">Salva cliente</button>`;
+  } else if (m.type === 'cancelbk') {
+    inner = `<h2 style="font-size:24px">Annullare l'appuntamento?</h2>
+    ${field('cx_reason', m.needReason ? 'Motivo (obbligatorio)' : 'Motivo (facoltativo)', 'placeholder="Es. imprevisto di lavoro"')}
+    <p class="hint">Il barbiere riceverà una notifica con il motivo.</p>
+    <button class="btn danger" data-act="confirmCancel">Sì, annulla</button>`;
   } else if (m.type === 'editclient') {
     inner = `<h2 style="font-size:24px">Modifica cliente</h2>
     ${field('ec_name', 'Nome e cognome', 'placeholder="Nome e cognome"')}
@@ -960,6 +968,7 @@ function modalView() {
     const link = appLink();
     let svg = ''; try { svg = qrSvg(link, 260); } catch (e) { svg = '<p class="hint">Link troppo lungo per il QR.</p>'; }
     inner = `<h2 style="font-size:24px">Condividi l'app</h2>
+    ${PROMO100}
     <div style="display:flex;justify-content:center"><div style="background:#fff;padding:6px;border-radius:14px;line-height:0">${svg}</div></div>
     <div class="card" style="padding:12px;word-break:break-all;font-size:14px;color:var(--soft);text-align:center">${esc(link)}</div>
     <button class="btn" data-act="shareApp">Condividi il link</button>
@@ -996,8 +1005,8 @@ function modalView() {
     const k = KINDS[m.kind];
     inner = `<h2 style="font-size:24px">${m.id ? 'Modifica' : 'Nuovo'} ${k.title.toLowerCase()}</h2>
     ${k.fields.map(([key, label, type]) => field('m_' + key, label, `type="${type}" ${type === 'number' ? 'inputmode="numeric" min="0"' : ''}`)).join('')}
-    ${m.kind === 'svc' ? `${field('m_p2', 'Prezzo seconda linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}${field('m_p3', 'Prezzo terza linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}` : ''}
-    ${m.kind === 'rew' ? `<div><label class="fl" for="f_m_service_id">Servizio collegato</label><select id="f_m_service_id" data-bind="m_service_id"><option value="">Nessuno (vale su qualsiasi prenotazione)</option>${S.data.services.map((x) => `<option value="${esc(x.id)}" ${S.form.m_service_id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>${field('m_d2', 'Sconto seconda linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}${field('m_d3', 'Sconto terza linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}` : ''}
+    ${m.kind === 'svc' ? `${[2, 3, 4].map((t) => field('m_p' + t, 'Prezzo ' + TIER_NAMES[t].toLowerCase() + ' (B) · vuoto = come linea clienti', 'type="number" inputmode="numeric" min="0"')).join('')}` : ''}
+    ${m.kind === 'rew' ? `<div><label class="fl" for="f_m_service_id">Servizio collegato</label><select id="f_m_service_id" data-bind="m_service_id"><option value="">Nessuno (vale su qualsiasi prenotazione)</option>${S.data.services.map((x) => `<option value="${esc(x.id)}" ${S.form.m_service_id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>${[2, 3, 4].map((t) => field('m_d' + t, 'Sconto ' + TIER_NAMES[t].toLowerCase() + ' (B) · vuoto = come linea clienti', 'type="number" inputmode="numeric" min="0"')).join('')}` : ''}
     <button class="btn" data-act="saveItem">Salva</button>`;
   }
   return `<div class="modal"><div class="backdrop" data-act="closeModal"></div><div class="sheet">${inner}<button class="btn ghost" data-act="closeModal">Annulla</button></div></div>`;
@@ -1136,6 +1145,10 @@ const actions = {
 
   async refuse(ds) {
     if (!confirm('Rifiutare e cancellare questo account? Potrà registrarsi di nuovo.')) return;
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      await fetch(`${SUPABASE_URL}/functions/v1/push`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ type: 'refused', client_id: ds.id }) });
+    } catch (e) { /* la notifica è facoltativa */ }
     await removeClient(ds.id);
     await loadBarber(); render();
     toast('Account rifiutato.');
@@ -1280,10 +1293,20 @@ const actions = {
     toast('Cliente aggiunto.');
   },
 
-  async cancel(ds) {
-    if (!confirm('Annullare la richiesta?')) return;
-    await q(sb.from('bookings').update({ status: 'cancelled' }).eq('id', ds.id));
+  cancel(ds) {
+    const b = (S.data.bookings || []).find((x) => x.id === ds.id);
+    S.form.cx_reason = '';
+    S.modal = { type: 'cancelbk', id: ds.id, needReason: !!b && b.status === 'confirmed' };
+    render();
+  },
+
+  async confirmCancel() {
+    const m = S.modal, reason = (S.form.cx_reason || '').trim();
+    if (m.needReason && reason.length < 3) throw new Error("Scrivi il motivo dell'annullamento.");
+    await q(sb.rpc('cancel_booking', { p_booking: m.id, p_reason: reason || null }));
+    S.modal = null;
     await loadClient(); render();
+    toast('Appuntamento annullato.');
   },
 
   async redeem(ds) {
@@ -1341,7 +1364,7 @@ const actions = {
   dismissGuide() { try { localStorage.setItem('lb_guide_off', '1'); } catch (e) { /* ignora */ } render(); },
   async shareApp() {
     const link = appLink();
-    if (navigator.share) { try { await navigator.share({ title: 'La Barberia', text: 'Prenota il tuo taglio a domicilio con La Barberia:', url: link }); } catch (e) { /* annullato */ } return; }
+    if (navigator.share) { try { await navigator.share({ title: 'La Barberia', text: 'Scarica l\'app La Barberia e ricevi 100 punti. Prenota il tuo taglio a domicilio:', url: link }); } catch (e) { /* annullato */ } return; }
     await actions.copyLink();
   },
   async copyLink() {
@@ -1497,7 +1520,7 @@ const actions = {
 
   newItem(ds) {
     KINDS[ds.kind].fields.forEach(([k]) => { S.form['m_' + k] = ''; });
-    S.form.m_p2 = ''; S.form.m_p3 = ''; S.form.m_d2 = ''; S.form.m_d3 = ''; S.form.m_service_id = '';
+    S.form.m_p2 = ''; S.form.m_p3 = ''; S.form.m_p4 = ''; S.form.m_d2 = ''; S.form.m_d3 = ''; S.form.m_d4 = ''; S.form.m_service_id = '';
     S.modal = { type: 'item', kind: ds.kind, id: null };
     render();
   },
@@ -1506,8 +1529,8 @@ const actions = {
     const it = listOf(ds.kind).find((x) => x.id === ds.id);
     KINDS[ds.kind].fields.forEach(([k]) => { S.form['m_' + k] = it[k]; });
     S.form.m_service_id = it.service_id || '';
-    for (const t of [2, 3]) S.form['m_d' + t] = ((S.data.tierDiscounts || []).find((p) => p.reward_id === it.id && p.tier === t) || {}).discount_b ?? '';
-    for (const t of [2, 3]) S.form['m_p' + t] = ((S.data.tierPrices || []).find((p) => p.service_id === it.id && p.tier === t) || {}).price_b ?? '';
+    for (const t of [2, 3, 4]) S.form['m_d' + t] = ((S.data.tierDiscounts || []).find((p) => p.reward_id === it.id && p.tier === t) || {}).discount_b ?? '';
+    for (const t of [2, 3, 4]) S.form['m_p' + t] = ((S.data.tierPrices || []).find((p) => p.service_id === it.id && p.tier === t) || {}).price_b ?? '';
     S.modal = { type: 'item', kind: ds.kind, id: ds.id };
     render();
   },
@@ -1534,24 +1557,24 @@ const actions = {
       sid = row.id;
     }
     if (kind === 'rew') {
-      for (const t of [2, 3]) {
+      for (const t of [2, 3, 4]) {
         const raw = String(S.form['m_d' + t] ?? '').trim();
         if (raw === '') await q(sb.from('reward_discounts').delete().eq('reward_id', sid).eq('tier', t));
         else {
           const n = parseInt(raw, 10);
-          if (Number.isNaN(n) || n < 0) throw new Error(`Controlla lo sconto della ${t === 2 ? 'seconda' : 'terza'} linea.`);
+          if (Number.isNaN(n) || n < 0) throw new Error(`Controlla lo sconto della ${TIER_NAMES[t].toLowerCase()}.`);
           await q(sb.from('reward_discounts').upsert({ reward_id: sid, tier: t, discount_b: n }));
         }
       }
       S.data.tierDiscounts = await loadTierDiscounts();
     }
     if (kind === 'svc') {
-      for (const t of [2, 3]) {
+      for (const t of [2, 3, 4]) {
         const raw = String(S.form['m_p' + t] ?? '').trim();
         if (raw === '') await q(sb.from('service_prices').delete().eq('service_id', sid).eq('tier', t));
         else {
           const n = parseInt(raw, 10);
-          if (Number.isNaN(n) || n < 0) throw new Error(`Controlla il prezzo della ${t === 2 ? 'seconda' : 'terza'} linea.`);
+          if (Number.isNaN(n) || n < 0) throw new Error(`Controlla il prezzo della ${TIER_NAMES[t].toLowerCase()}.`);
           await q(sb.from('service_prices').upsert({ service_id: sid, tier: t, price_b: n }));
         }
       }
