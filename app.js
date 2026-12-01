@@ -22,13 +22,13 @@ const pad = (n) => String(n).padStart(2, '0');
 const rqStyle = document.createElement('style');
 rqStyle.textContent = `
 .rq-tabs{display:flex;flex-direction:column;gap:8px}
-.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:2px solid #7A5810;background:linear-gradient(135deg,#8F6A12,#C9A24B 50%,#8F6A12);color:#2A0812;box-shadow:0 3px 0 #5a420c;font:800 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
+.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:2px solid #7A5810;background:linear-gradient(135deg,#8F6A12,#C9A24B 50%,#8F6A12);color:#3A0D1A;box-shadow:0 3px 0 #5a420c;font:800 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
 .rq-tabs button.on{border-color:#FFF3BF;color:#3A0D1A;background:var(--goldgrad);background-size:220% 100%;animation:lbShine 4.5s linear infinite;box-shadow:0 0 22px rgba(255,200,90,.7),0 3px 0 #6a4a0c,inset 0 1px 0 rgba(255,255,255,.7)}
 .rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:#3A0D1A;color:#FFE08A;font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
 .rq-tabs button.on i{background:#3A0D1A;color:#FFE08A}
 .rq-day{font:700 12px 'Cinzel Decorative',serif;letter-spacing:.2em;text-transform:uppercase;color:var(--mut);margin:20px 2px 10px;display:flex;align-items:center;gap:10px}
 .rq-day{color:#FFD66B}.rq-day::before{content:'';width:8px;height:8px;background:#FFE08A;transform:rotate(45deg);box-shadow:0 0 8px #FFD66B}.rq-day::after{content:'';flex:1;height:2px;background:linear-gradient(90deg,#E3B945,transparent)}
-.rq{background:var(--velvet);border:2px solid #C9A24B;border-left:8px solid #FFE08A;border-radius:16px;box-shadow:inset 0 0 0 2px #1c050c,0 10px 24px rgba(0,0,0,.55);padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
+.rq{background:var(--strips),var(--velvet);border:2px solid #C9A24B;border-left:8px solid #FFE08A;border-radius:16px;box-shadow:inset 0 0 0 2px #1C050C,0 10px 24px rgba(0,0,0,.55);padding-top:28px!important;padding-bottom:28px!important;padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
 .rq.st-confirmed{border-left-color:#4FD08A}
 .rq.st-rejected,.rq.st-not_completed{border-left-color:#B8574F}
 .rq.st-completed{border-left-color:var(--mut)}
@@ -207,7 +207,7 @@ function reviewBanner() {
     .sort((a, c) => c.starts_at.localeCompare(a.starts_at))[0];
   if (!b) return '';
   return `<div class="card hi"><div class="col"><span class="title">Com'è andata?</span><span class="mut" style="font-size:13px">${esc(svcNames(b))} · ${esc(fmtWhen(b.starts_at))}</span></div>
-  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">${[1, 2, 3, 4, 5].map((n) => `<button class="btn line" style="padding:12px 0;font-size:22px;color:var(--gold)" data-act="rate" data-id="${esc(b.id)}" data-s="${n}" aria-label="${n} stelle">${n}★</button>`).join('')}</div>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">${[1, 2, 3, 4, 5].map((n) => `<button class="btn line" style="padding:12px 0;font-size:22px;color:#3A0D1A" data-act="rate" data-id="${esc(b.id)}" data-s="${n}" aria-label="${n} stelle">${n}★</button>`).join('')}</div>
   <p class="hint">Tocca da 1 a 5 stelle. Lo vede solo il barbiere.</p></div>`;
 }
 const appLink = () => location.origin + location.pathname.replace(/index\.html$/, '');
