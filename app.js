@@ -425,12 +425,17 @@ const actions = {
     const { error } = await sb.auth.signInWithPassword({ email, password: pw });
     if (error) {
       if (!/invalid login credentials/i.test(error.message)) throw error;
-      const r = await sb.auth.signUp({ email, password: pw, options: { data: { phone: tel } } });
-      if (r.error) {
-        if (/already registered/i.test(r.error.message)) throw new Error('Password errata per questo numero.');
-        throw r.error;
-      }
-      if (!r.data.session) throw new Error('Registrazione non completata: su Supabase disattiva "Confirm email".');
+      // primo accesso: l'account lo crea una funzione sicura su Supabase, senza email
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+        body: JSON.stringify({ phone: tel, password: pw })
+      }).catch(() => { throw new Error('Connessione assente. Controlla internet e riprova.'); });
+      const out = await res.json().catch(() => ({}));
+      if (res.status === 409) throw new Error('Password errata per questo numero.');
+      if (!res.ok) throw new Error(out.error || 'Registrazione non riuscita. Riprova tra un attimo.');
+      const again = await sb.auth.signInWithPassword({ email, password: pw });
+      if (again.error) throw again.error;
     }
     S.loading = true; render();
     try {
