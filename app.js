@@ -165,6 +165,38 @@ function qrSvg(text, px = 360) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + q * 2} ${n + q * 2}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
 
+
+// ---------- GUIDA ALL'INSTALLAZIONE (clienti) ----------
+const isStandalone = () => { try { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; } catch (e) { return false; } };
+const isIOS = () => { try { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); } catch (e) { return false; } };
+const guideOff = () => { try { return localStorage.getItem('lb_guide_off') === '1'; } catch (e) { return false; } };
+function installGuide(mode) {
+  if (!S.profile || S.profile.role === 'barber') return '';
+  const inst = isStandalone();
+  const notif = pushOk() && Notification.permission === 'granted';
+  if (mode === 'banner' && ((inst && notif) || guideOff())) return '';
+  const ok = (t) => `<span class="pill ok">${t}</span>`;
+  const step = (n, done, title, body) => `<div style="display:flex;gap:12px;align-items:flex-start"><span style="flex:none;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;${done ? 'background:var(--gold);color:#000' : 'border:1px solid var(--gold);color:var(--gold)'}">${done ? '✓' : n}</span><div class="col" style="gap:6px;flex:1"><b>${title}</b>${body}</div></div>`;
+  let s1;
+  if (inst) s1 = `<span class="hint">App già installata su questo telefono.</span>`;
+  else if (S.installEv) s1 = `<button class="btn sm" data-act="installApp">Installa l'app</button>`;
+  else if (isIOS()) s1 = `<span class="hint">Apri questa pagina con <b>Safari</b>. Tocca <b>Condividi</b> (il quadrato con la freccia verso l'alto), scorri e scegli <b>Aggiungi alla schermata Home</b>, poi <b>Aggiungi</b>. Da quel momento apri La Barberia dall'icona.</span>`;
+  else s1 = `<span class="hint">Tocca i <b>tre puntini</b> in alto a destra nel browser e scegli <b>Installa app</b> (oppure <b>Aggiungi a schermata Home</b>). Poi apri La Barberia dall'icona.</span>`;
+  let s2;
+  if (notif) s2 = `<span class="hint">Notifiche attive. Ti avvisiamo quando il barbiere risponde e 30 minuti prima dell'appuntamento.</span>`;
+  else if (pushOk() && Notification.permission === 'denied') s2 = `<span class="hint">Sono bloccate: abilitale dalle impostazioni del sito nel browser.</span>`;
+  else if (pushOk() && (inst || !isIOS())) s2 = `<button class="btn sm" data-act="enablePush">Attiva le notifiche</button>`;
+  else s2 = `<span class="hint">Prima aggiungi l'app alla schermata Home, aprila da lì e poi attiva le notifiche.</span>`;
+  return `<div class="card hi"><div class="row"><span class="title">Prepara l'app in 1 minuto</span>${inst && notif ? ok('Tutto pronto') : ''}</div>
+  ${step(1, inst, 'Aggiungi l\'app al telefono', s1)}
+  ${step(2, notif, 'Attiva le notifiche', s2)}
+  ${mode === 'banner' ? `<button class="btn ghost sm" data-act="dismissGuide">Non mostrare più</button>` : ''}</div>`;
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEv = e; try { if (S.session && S.profile) render(); } catch (err) { /* ignora */ } });
+  window.addEventListener('appinstalled', () => { S.installEv = null; try { render(); } catch (err) { /* ignora */ } });
+}
+
 // ---------- RECENSIONI (solo stelle) ----------
 const starsHtml = (n) => `<span style="color:var(--gold);letter-spacing:2px;white-space:nowrap">${'★'.repeat(n)}<span style="color:var(--line)">${'★'.repeat(5 - n)}</span></span>`;
 const reviewOf = (id) => (S.data.reviews || []).find((r) => r.booking_id === id);
@@ -490,7 +522,9 @@ function statsView() {
 function profileView() {
   return `<div class="screen"><h2>Profilo</h2>
   <div class="card"><div class="col"><span class="title">${esc(S.profile.full_name || 'Cliente')}</span><span class="mut" style="font-size:14px">${esc(S.profile.phone || '')}</span></div></div>
-  <section><h3 class="label">Notifiche</h3>${pushBanner()}</section>
+  ${installGuide('full')}
+  ${pushOk() && Notification.permission === 'granted' ? `<section><h3 class="label">Notifiche</h3>${pushBanner()}</section>` : ''}
+  <section><h3 class="label">Condividi</h3><button class="btn line" data-act="openShare">Condividi l'app</button><p class="hint" style="margin-top:8px">Manda il link o il QR a un amico: potrà registrarsi e prenotare.</p></section>
   <section><h3 class="label">Account</h3><button class="btn ghost" data-act="logout">Esci</button>
   <button class="btn danger" style="margin-top:10px" data-act="deleteAccount">Elimina il mio account</button>
   <p class="hint" style="margin-top:8px">Cancella per sempre prenotazioni, punti e indirizzi. Potrai registrarti di nuovo da zero.</p></section></div>`;
@@ -499,7 +533,7 @@ function profileView() {
 function pendingView() {
   return `<div class="screen center"><div class="brandbox">${logo(110)}<h2 style="margin-top:12px">Account in attesa</h2></div>
   <div class="stack"><p class="hint" style="text-align:center;font-size:15px;color:var(--soft)">Il barbiere deve approvare il tuo account prima che tu possa prenotare. Ti avviseremo appena è pronto.</p>
-  ${pushBanner()}
+  ${installGuide('full')}
   <button class="btn" data-act="checkApproval">Controlla di nuovo</button>
   <button class="btn ghost" data-act="logout">Esci</button></div></div>`;
 }
@@ -642,7 +676,7 @@ function bookView() {
   const total = base - disc + prodTotal + fee;
   const forC = S.bookFor ? S.data.clients.find((c) => c.id === S.bookFor) : null;
   const saved = !forC && !f.editData && (f.first || '').trim() && (f.street || '').trim() && zone;
-  return `<div class="screen">${reviewBanner()}
+  return `<div class="screen">${reviewBanner()}${forC ? '' : installGuide('banner')}
   <div><p class="eyebrow">${forC ? 'Area barbiere' : 'A domicilio'}</p><h2>${forC ? 'Prenota per ' + esc(forC.full_name || 'il cliente') : 'Prenota il tuo taglio'}</h2></div>
   <section><h3 class="label">Giorno${forClient ? ' · fino a ' + MAX_DAYS_AHEAD + ' giorni da oggi' : ''}</h3>
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
@@ -913,8 +947,8 @@ function modalView() {
     <div class="card" style="padding:12px;word-break:break-all;font-size:14px;color:var(--soft);text-align:center">${esc(link)}</div>
     <button class="btn" data-act="shareApp">Condividi il link</button>
     <button class="btn line" data-act="copyLink">Copia il link</button>
-    <button class="btn line" data-act="downloadQr">Scarica il QR da stampare</button>
-    <p class="hint">Chi lo inquadra o apre il link può registrarsi: l'account lo approvi tu.</p>`;
+    <button class="btn line" data-act="downloadQr">Scarica il QR</button>
+    <p class="hint">Chi lo inquadra o apre il link può registrarsi. Ogni nuovo account viene approvato dal barbiere.</p>`;
   } else if (m.type === 'resetpw') {
     inner = `<h2 style="font-size:24px">Nuova password</h2>
     ${field('rp_pw', 'Password per ' + esc((S.data.clients.find((c) => c.id === m.id) || {}).full_name || 'il cliente'), 'type="text" autocomplete="off" placeholder="Almeno 6 caratteri"')}
@@ -1270,6 +1304,13 @@ const actions = {
   },
 
   openShare() { S.modal = { type: 'share' }; render(); },
+  async installApp() {
+    const ev = S.installEv; if (!ev) return;
+    ev.prompt();
+    try { await ev.userChoice; } catch (e) { /* ignora */ }
+    S.installEv = null; render();
+  },
+  dismissGuide() { try { localStorage.setItem('lb_guide_off', '1'); } catch (e) { /* ignora */ } render(); },
   async shareApp() {
     const link = appLink();
     if (navigator.share) { try { await navigator.share({ title: 'La Barberia', text: 'Prenota il tuo taglio a domicilio con La Barberia:', url: link }); } catch (e) { /* annullato */ } return; }
