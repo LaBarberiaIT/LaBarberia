@@ -26,6 +26,11 @@ rqStyle.textContent = `
 .rq-tabs button.on{border-color:#FFF3BF;color:#3A0D1A;background:var(--goldgrad);background-size:220% 100%;animation:lbShine 4.5s linear infinite;box-shadow:0 0 22px rgba(255,200,90,.7),0 3px 0 #6a4a0c,inset 0 1px 0 rgba(255,255,255,.7)}
 .rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:#3A0D1A;color:#FFE08A;font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
 .rq-tabs button.on i{background:#3A0D1A;color:#FFE08A}
+.rq-tabs i.n-or{background:#F28C1E;color:#2A1200;box-shadow:0 0 0 2px #FFF3BF}
+.rq-tabs i.n-vi{background:#7B3FBF;color:#fff;box-shadow:0 0 0 2px #FFF3BF}
+.rq-tabs i.n-gr{background:#1F9D4A;color:#fff;box-shadow:0 0 0 2px #FFF3BF}
+.rq-tabs i.n-re{background:#D82B2B;color:#fff;box-shadow:0 0 0 2px #FFF3BF}
+.rq-tabs i.n-bk{background:#000;color:#fff;box-shadow:0 0 0 2px #FFF3BF}
 .rq-day{font:700 12px 'Cinzel Decorative',serif;letter-spacing:.2em;text-transform:uppercase;color:var(--mut);margin:20px 2px 10px;display:flex;align-items:center;gap:10px}
 .rq-day{color:#FFD66B}.rq-day::before{content:'';width:8px;height:8px;background:#FFE08A;transform:rotate(45deg);box-shadow:0 0 8px #FFD66B}.rq-day::after{content:'';flex:1;height:2px;background:linear-gradient(90deg,#E3B945,transparent)}
 .rq{background:var(--strips),var(--velvet);border:2px solid #C9A24B;border-left:8px solid #FFE08A;border-radius:16px;box-shadow:inset 0 0 0 2px #1C050C,0 10px 24px rgba(0,0,0,.55);padding-top:28px!important;padding-bottom:28px!important;padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
@@ -816,6 +821,12 @@ function requestsView() {
     if (key !== lastDay) { body += `<div class="rq-day">${esc(dayLabel(b.starts_at))}</div>`; lastDay = key; }
     body += reqCard(b);
   }
+  const SEEN_KEY = 'lb_seen_v1', NEWCLS = { confirmed: 'n-vi', completed: 'n-gr', not_completed: 'n-re', rejected: 'n-bk' };
+  let seen = null; try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); } catch (e) { seen = null; }
+  const idsOf = (k) => all.filter((b) => b.status === k).map((b) => b.id);
+  if (!seen) { seen = {}; Object.keys(NEWCLS).forEach((k) => { seen[k] = idsOf(k); }); try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) { /* niente */ } }
+  if (NEWCLS[t]) { seen[t] = Array.from(new Set([...(seen[t] || []), ...idsOf(t)])); try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) { /* niente */ } }
+  const badgeCls = (k) => (k === 'pending' ? (idsOf('pending').length ? 'n-or' : '') : idsOf(k).some((id) => !(seen[k] || []).includes(id)) ? NEWCLS[k] : '');
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
   const soon = all.filter((b) => ['pending', 'confirmed'].includes(b.status) && (() => { const d = new Date(b.starts_at); d.setHours(0, 0, 0, 0); const df = Math.round((d - t0) / 864e5); return df === 0 || df === 1; })()).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   let soonBody = '', ld = '';
@@ -824,7 +835,7 @@ function requestsView() {
   ${soon.length ? `<section>${soonBody}</section>` : ''}
   <button class="btn line" data-act="newBooking">+ Nuovo appuntamento</button>
   ${pushBanner()}
-  <div class="rq-tabs">${groups.map(([k, n]) => `<button class="${t === k ? 'on' : ''}" data-act="reqTab" data-v="${k}">${n}<i>${all.filter((b) => b.status === k).length}</i></button>`).join('')}</div>
+  <div class="rq-tabs">${groups.map(([k, n]) => `<button class="${t === k ? 'on' : ''}" data-act="reqTab" data-v="${k}">${n}<i class="${badgeCls(k)}">${all.filter((b) => b.status === k).length}</i></button>`).join('')}</div>
   <section>${body || `<div class="empty">${empty}</div>`}</section></div>`;
 }
 
