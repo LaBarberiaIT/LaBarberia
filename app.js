@@ -828,7 +828,7 @@ function requestsView() {
   if (NEWCLS[t]) { seen[t] = Array.from(new Set([...(seen[t] || []), ...idsOf(t)])); try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) { /* niente */ } }
   const badgeCls = (k) => (k === 'pending' ? (idsOf('pending').length ? 'n-or' : '') : idsOf(k).some((id) => !(seen[k] || []).includes(id)) ? NEWCLS[k] : '');
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
-  const soon = all.filter((b) => ['pending', 'confirmed'].includes(b.status) && (() => { const d = new Date(b.starts_at); d.setHours(0, 0, 0, 0); const df = Math.round((d - t0) / 864e5); return df === 0 || df === 1; })()).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const soon = all.filter((b) => (b.status === 'pending' || (b.status === 'confirmed' && (() => { const d = new Date(b.starts_at); d.setHours(0, 0, 0, 0); const df = Math.round((d - t0) / 864e5); return df === 0 || df === 1; })()))).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   let soonBody = '', ld = '';
   for (const b of soon) { const k = isoDay(new Date(b.starts_at)); if (k !== ld) { soonBody += `<div class="rq-day">${esc(dayLabel(b.starts_at))}</div>`; ld = k; } soonBody += reqCard(b); }
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
