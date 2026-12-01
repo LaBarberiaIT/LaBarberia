@@ -136,15 +136,17 @@ const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString()
 
 async function loadClient() {
   const uid = S.session.user.id;
-  const [bookings, pts, ledger, busy, prices] = await Promise.all([
+  const [bookings, pts, ledger, busy, prices, discs] = await Promise.all([
     q(sb.from('bookings').select('*, services(name), booking_services(name), addresses(street, city, notes, zone_id, lat, lng, distance_km)').eq('client_id', uid).order('starts_at', { ascending: false })),
     q(sb.from('client_points').select('points').eq('client_id', uid).maybeSingle()),
     q(sb.from('loyalty_ledger').select('*').eq('client_id', uid).order('created_at', { ascending: false }).limit(30)),
     loadBusy(),
-    sb.rpc('my_prices').then((r) => (r.error ? [] : r.data || []))
+    sb.rpc('my_prices').then((r) => (r.error ? [] : r.data || [])),
+    sb.rpc('my_discounts').then((r) => (r.error ? [] : r.data || []))
   ]);
+  const myDiscounts = {}; discs.forEach((d) => { myDiscounts[d.reward_id] = d.discount_b; });
   const myPrices = {}; prices.forEach((p) => { myPrices[p.service_id] = p.price_b; });
-  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy, myPrices });
+  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy, myPrices, myDiscounts });
   prefillClient();
 }
 
@@ -162,22 +164,24 @@ function prefillClient() {
   }
 }
 
+const loadTierDiscounts = () => sb.from('reward_discounts').select('*').then((r) => (r.error ? [] : r.data || []));
 const loadTierPrices = () => sb.from('service_prices').select('*').then((r) => (r.error ? [] : r.data || []));
 
 async function loadBarber() {
-  const [bookings, clients, stats, points, busy, tierRows, tierPrices] = await Promise.all([
+  const [bookings, clients, stats, points, busy, tierRows, tierPrices, tierDiscounts] = await Promise.all([
     q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), booking_services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed', 'rejected', 'completed', 'not_completed']).order('starts_at')),
     q(sb.from('profiles').select('*').eq('role', 'client').order('full_name')),
     q(sb.from('client_stats').select('*')),
     q(sb.from('client_points').select('*')),
     loadBusy(),
     sb.from('client_private').select('client_id, tier').then((r) => (r.error ? [] : r.data || [])),
-    loadTierPrices()
+    loadTierPrices(),
+    loadTierDiscounts()
   ]);
   const tiers = {}; tierRows.forEach((r) => { tiers[r.client_id] = r.tier || 1; });
   const sm = {}; stats.forEach((s) => { sm[s.client_id] = s; });
   const pm = {}; points.forEach((p) => { pm[p.client_id] = p.points; });
-  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy, tiers, tierPrices });
+  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy, tiers, tierPrices, tierDiscounts });
 }
 
 async function loadProfile(id) {
@@ -238,6 +242,11 @@ function svcPrice(x) {
   const m = S.data.myPrices;
   return m && m[x.id] != null ? m[x.id] : x.price_b;
 }
+// sconto del premio per la linea del cliente (la linea resta nascosta)
+function rewardDiscount(r) {
+  const m = S.data.myDiscounts;
+  return m && m[r.id] != null ? m[r.id] : (r.discount_b || 0);
+}
 const TIER_NAMES = { 1: 'Prima linea', 2: 'Seconda linea', 3: 'Terza linea' };
 
 const MAX_DAYS_AHEAD = 3; // il cliente prenota al massimo 3 giorni dopo oggi
@@ -297,7 +306,7 @@ function rewardSection(f) {
   return `<section><h3 class="label">Usa i tuoi punti · facoltativo</h3>
     <p class="hint" style="margin:-4px 0 10px">Hai ${pts} punti. Se la prenotazione viene annullata o rifiutata, i punti tornano sul tuo conto.</p>
     <button class="opt ${!f.reward ? 'on' : ''}" data-act="pick" data-k="reward" data-v=""><span><b>Nessun premio</b></span></button>
-    ${avail.map((r) => `<button class="opt ${f.reward === r.id ? 'on' : ''}" data-act="pick" data-k="reward" data-v="${esc(r.id)}"><span><b>${esc(r.name)}</b></span><span class="gold" style="text-align:right">${r.cost_points} pt${r.discount_b ? `<br><small>−${r.discount_b} B</small>` : ''}</span></button>`).join('')}</section>`;
+    ${avail.map((r) => `<button class="opt ${f.reward === r.id ? 'on' : ''}" data-act="pick" data-k="reward" data-v="${esc(r.id)}"><span><b>${esc(r.name)}</b></span><span class="gold" style="text-align:right">${r.cost_points} pt${rewardDiscount(r) ? `<br><small>−${rewardDiscount(r)} B</small>` : ''}</span></button>`).join('')}</section>`;
 }
 
 function bookView() {
@@ -316,7 +325,7 @@ function bookView() {
   const fee = zone && !zone.needs_quote && zone.fee_b != null ? zone.fee_b : 0;
   const base = chosen.reduce((a, x) => a + svcPrice(x), 0);
   const rwSel = !S.bookFor && f.reward ? (S.data.rewards || []).find((r) => r.id === f.reward) : null;
-  const disc = rwSel ? Math.min(rwSel.discount_b || 0, base) : 0;
+  const disc = rwSel ? Math.min(rewardDiscount(rwSel), base) : 0;
   const total = base - disc + fee;
   const forC = S.bookFor ? S.data.clients.find((c) => c.id === S.bookFor) : null;
   const saved = !forC && !f.editData && (f.first || '').trim() && (f.street || '').trim() && zone;
@@ -537,14 +546,14 @@ function manageView() {
   <p class="hint">Lascia vuoto per "da concordare".</p><button class="btn ghost sm" style="margin-top:10px" data-act="saveZones">Salva trasferta</button></section>
   <section><h3 class="label">Servizi</h3>${d.services.map((s) => item('svc', s, `${s.duration_min} min · ${B(s.price_b)}${[2, 3].map((t) => { const p = (d.tierPrices || []).find((x) => x.service_id === s.id && x.tier === t); return p ? ` · ${t}ª ${B(p.price_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="svc">+ Aggiungi servizio</button></section>
   <section><h3 class="label">Prodotti in vendita</h3>${d.products.map((p) => item('prod', p, B(p.price_b))).join('')}<button class="btn line sm" data-act="newItem" data-kind="prod">+ Aggiungi prodotto</button></section>
-  <section><h3 class="label">Premi fidelity</h3>${d.rewards.map((r) => item('rew', r, `${r.cost_points} punti · sconto ${B(r.discount_b || 0)}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="rew">+ Aggiungi premio</button></section>
+  <section><h3 class="label">Premi fidelity</h3>${d.rewards.map((r) => item('rew', r, `${r.cost_points} punti · sconto ${B(r.discount_b || 0)}${[2, 3].map((t) => { const p = (d.tierDiscounts || []).find((x) => x.reward_id === r.id && x.tier === t); return p ? ` · ${t}ª ${B(p.discount_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="rew">+ Aggiungi premio</button></section>
   <button class="btn ghost" data-act="logout">Esci</button></div>`;
 }
 
 const KINDS = {
   svc: { table: 'services', title: 'Servizio', fields: [['name', 'Nome', 'text'], ['duration_min', 'Durata (minuti)', 'number'], ['price_b', 'Prezzo prima linea (B)', 'number']] },
   prod: { table: 'products', title: 'Prodotto', fields: [['name', 'Nome', 'text'], ['price_b', 'Prezzo (B)', 'number']] },
-  rew: { table: 'rewards', title: 'Premio', fields: [['name', 'Nome', 'text'], ['cost_points', 'Punti necessari', 'number'], ['discount_b', 'Sconto sul totale (B)', 'number']] }
+  rew: { table: 'rewards', title: 'Premio', fields: [['name', 'Nome', 'text'], ['cost_points', 'Punti necessari', 'number'], ['discount_b', 'Sconto prima linea (B)', 'number']] }
 };
 const listOf = (kind) => ({ svc: S.data.services, prod: S.data.products, rew: S.data.rewards }[kind]);
 
@@ -573,6 +582,7 @@ function modalView() {
     inner = `<h2 style="font-size:24px">${m.id ? 'Modifica' : 'Nuovo'} ${k.title.toLowerCase()}</h2>
     ${k.fields.map(([key, label, type]) => field('m_' + key, label, `type="${type}" ${type === 'number' ? 'inputmode="numeric" min="0"' : ''}`)).join('')}
     ${m.kind === 'svc' ? `${field('m_p2', 'Prezzo seconda linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}${field('m_p3', 'Prezzo terza linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}` : ''}
+    ${m.kind === 'rew' ? `${field('m_d2', 'Sconto seconda linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}${field('m_d3', 'Sconto terza linea (B) · vuoto = come la prima', 'type="number" inputmode="numeric" min="0"')}` : ''}
     <button class="btn" data-act="saveItem">Salva</button>`;
   }
   return `<div class="modal"><div class="backdrop" data-act="closeModal"></div><div class="sheet">${inner}<button class="btn ghost" data-act="closeModal">Annulla</button></div></div>`;
@@ -863,7 +873,7 @@ const actions = {
 
   newItem(ds) {
     KINDS[ds.kind].fields.forEach(([k]) => { S.form['m_' + k] = ''; });
-    S.form.m_p2 = ''; S.form.m_p3 = '';
+    S.form.m_p2 = ''; S.form.m_p3 = ''; S.form.m_d2 = ''; S.form.m_d3 = '';
     S.modal = { type: 'item', kind: ds.kind, id: null };
     render();
   },
@@ -871,6 +881,7 @@ const actions = {
   editItem(ds) {
     const it = listOf(ds.kind).find((x) => x.id === ds.id);
     KINDS[ds.kind].fields.forEach(([k]) => { S.form['m_' + k] = it[k]; });
+    for (const t of [2, 3]) S.form['m_d' + t] = ((S.data.tierDiscounts || []).find((p) => p.reward_id === it.id && p.tier === t) || {}).discount_b ?? '';
     for (const t of [2, 3]) S.form['m_p' + t] = ((S.data.tierPrices || []).find((p) => p.service_id === it.id && p.tier === t) || {}).price_b ?? '';
     S.modal = { type: 'item', kind: ds.kind, id: ds.id };
     render();
@@ -895,6 +906,18 @@ const actions = {
       if (kind !== 'rew') payload.sort_order = listOf(kind).length + 1;
       const row = await q(sb.from(k.table).insert(payload).select('id').single());
       sid = row.id;
+    }
+    if (kind === 'rew') {
+      for (const t of [2, 3]) {
+        const raw = String(S.form['m_d' + t] ?? '').trim();
+        if (raw === '') await q(sb.from('reward_discounts').delete().eq('reward_id', sid).eq('tier', t));
+        else {
+          const n = parseInt(raw, 10);
+          if (Number.isNaN(n) || n < 0) throw new Error(`Controlla lo sconto della ${t === 2 ? 'seconda' : 'terza'} linea.`);
+          await q(sb.from('reward_discounts').upsert({ reward_id: sid, tier: t, discount_b: n }));
+        }
+      }
+      S.data.tierDiscounts = await loadTierDiscounts();
     }
     if (kind === 'svc') {
       for (const t of [2, 3]) {
@@ -934,7 +957,7 @@ async function createBooking(clientId, status) {
   if (!byBarber && !(f.first || '').trim()) throw new Error('Inserisci il tuo nome.');
   if (!byBarber && !(f.last || '').trim()) throw new Error('Inserisci il tuo cognome.');
   const rw = !byBarber && f.reward ? (S.data.rewards || []).find((r) => r.id === f.reward) : null;
-  if (rw) svc.price_b = Math.max(0, svc.price_b - (rw.discount_b || 0));
+  if (rw) svc.price_b = Math.max(0, svc.price_b - rewardDiscount(rw));
   const start = manual || new Date(`${f.day}T${f.time}:00`);
   if (Number.isNaN(start.getTime())) throw new Error('Data o ora non valide.');
   S.data.busy = await loadBusy();
