@@ -113,10 +113,10 @@ const pad = (n) => String(n).padStart(2, '0');
 const rqStyle = document.createElement('style');
 rqStyle.textContent = `
 .rq-tabs{display:flex;flex-direction:column;gap:8px}
-.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:2px solid #7A5810;background:linear-gradient(135deg,#8F6A12,#C9A24B 50%,#8F6A12);color:#3A0D1A;box-shadow:0 3px 0 #5a420c;font:800 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
-.rq-tabs button.on{border-color:#FFF3BF;color:#3A0D1A;background:var(--goldgrad);background-size:220% 100%;animation:lbShine 4.5s linear infinite;box-shadow:0 0 22px rgba(255,200,90,.7),0 3px 0 #6a4a0c,inset 0 1px 0 rgba(255,255,255,.7)}
-.rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:#3A0D1A;color:#FFE08A;font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
-.rq-tabs button.on i{background:#3A0D1A;color:#FFE08A}
+.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:2px solid #7A5810;background:linear-gradient(135deg,#8F6A12,#C9A24B 50%,#8F6A12);color:#1B1B1F;box-shadow:0 3px 0 #5a420c;font:800 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
+.rq-tabs button.on{border-color:#FFF3BF;color:#1B1B1F;background:var(--goldgrad);background-size:220% 100%;animation:lbShine 4.5s linear infinite;box-shadow:0 0 22px rgba(255,200,90,.7),0 3px 0 #6a4a0c,inset 0 1px 0 rgba(255,255,255,.7)}
+.rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:#1B1B1F;color:#FFE08A;font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
+.rq-tabs button.on i{background:#1B1B1F;color:#FFE08A}
 .rq-tabs i.n-or{background:#F28C1E;color:#2A1200;box-shadow:0 0 0 2px #FFF3BF}
 .rq-tabs i.n-vi{background:#7B3FBF;color:#fff;box-shadow:0 0 0 2px #FFF3BF}
 .rq-tabs i.n-gr{background:#1F9D4A;color:#fff;box-shadow:0 0 0 2px #FFF3BF}
@@ -124,7 +124,7 @@ rqStyle.textContent = `
 .rq-tabs i.n-bk{background:#000;color:#fff;box-shadow:0 0 0 2px #FFF3BF}
 .rq-day{font:700 12px 'Cinzel Decorative',serif;letter-spacing:.2em;text-transform:uppercase;color:var(--mut);margin:20px 2px 10px;display:flex;align-items:center;gap:10px}
 .rq-day{color:#FFD66B}.rq-day::before{content:'';width:8px;height:8px;background:#FFE08A;transform:rotate(45deg);box-shadow:0 0 8px #FFD66B}.rq-day::after{content:'';flex:1;height:2px;background:linear-gradient(90deg,#E3B945,transparent)}
-.rq{background:var(--strips),var(--velvet);border:2px solid #C9A24B;border-left:8px solid #FFE08A;border-radius:16px;box-shadow:inset 0 0 0 2px #1C050C,0 10px 24px rgba(0,0,0,.55);padding-top:28px!important;padding-bottom:28px!important;padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
+.rq{background:var(--strips),var(--velvet);border:2px solid #C9A24B;border-left:8px solid #FFE08A;border-radius:16px;box-shadow:inset 0 0 0 2px #070708,0 10px 24px rgba(0,0,0,.55);padding-top:28px!important;padding-bottom:28px!important;padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
 .rq.st-confirmed{border-left-color:#4FD08A}
 .rq.st-rejected,.rq.st-not_completed{border-left-color:#B8574F}
 .rq.st-completed{border-left-color:var(--mut)}
@@ -139,10 +139,10 @@ rqStyle.textContent = `
 .rq-info div{display:flex;gap:9px;align-items:flex-start}
 .rq-info svg{flex:0 0 auto;margin-top:2px;color:var(--mut)}
 .rq-note{font-size:13px;color:#FFE08A;background:rgba(227,185,69,.1);border:1px solid rgba(227,185,69,.35);border-radius:12px;padding:10px 12px}
-.rq-cn{font-size:13px;line-height:1.45;color:#E8C3B8;background:rgba(184,87,79,.12);border:1px solid rgba(184,87,79,.35);border-radius:12px;padding:10px 12px;white-space:pre-wrap}
+.rq-cn{font-size:13px;line-height:1.45;color:#E9D9C4;background:rgba(227,185,69,.10);border:1px solid rgba(227,185,69,.35);border-radius:12px;padding:10px 12px;white-space:pre-wrap}
 .rq-cn b{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#D98E80;margin-bottom:4px}
 .rq-links{display:flex;gap:8px}
-.rq-links a{flex:1;text-align:center;height:42px;line-height:38px;border-radius:12px;border:2px solid #7A5810;color:#3A0D1A;text-decoration:none;font-size:14px;font-weight:800;background:var(--goldgrad);background-size:220% 100%;animation:lbShine 4.5s linear infinite;box-shadow:0 0 14px rgba(255,200,90,.4),0 3px 0 #6a4a0c,inset 0 1px 0 rgba(255,255,255,.6)}
+.rq-links a{flex:1;text-align:center;height:42px;line-height:38px;border-radius:12px;border:2px solid #7A5810;color:#1B1B1F;text-decoration:none;font-size:14px;font-weight:800;background:var(--goldgrad);background-size:220% 100%;animation:lbShine 4.5s linear infinite;box-shadow:0 0 14px rgba(255,200,90,.4),0 3px 0 #6a4a0c,inset 0 1px 0 rgba(255,255,255,.6)}
 .rq-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .rq-actions .btn{width:100%}
 .rq-actions .wide{grid-column:1/-1}
@@ -303,7 +303,7 @@ function reviewBanner() {
     .sort((a, c) => c.starts_at.localeCompare(a.starts_at))[0];
   if (!b) return '';
   return `<div class="card hi"><div class="col"><span class="title">Com'è andata?</span><span class="mut" style="font-size:13px">${esc(svcNames(b))} · ${esc(fmtWhen(b.starts_at))}</span></div>
-  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">${[1, 2, 3, 4, 5].map((n) => `<button class="btn line" style="padding:12px 0;font-size:22px;color:#3A0D1A" data-act="rate" data-id="${esc(b.id)}" data-s="${n}" aria-label="${n} stelle">${n}★</button>`).join('')}</div>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">${[1, 2, 3, 4, 5].map((n) => `<button class="btn line" style="padding:12px 0;font-size:22px;color:#1B1B1F" data-act="rate" data-id="${esc(b.id)}" data-s="${n}" aria-label="${n} stelle">${n}★</button>`).join('')}</div>
   <p class="hint">Tocca da 1 a 5 stelle. Lo vede solo il barbiere.</p></div>`;
 }
 const appLink = () => location.origin + location.pathname.replace(/index\.html$/, '');
@@ -366,7 +366,7 @@ const ICON = {
 const logo = (size = 132) => `<svg viewBox="0 0 132 132" width="${size}" height="${size}" role="img" aria-label="Logo La Barberia"><defs>
 <linearGradient id="lbx-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF3BF"/><stop offset=".4" stop-color="#EBC454"/><stop offset=".7" stop-color="#B98A1E"/><stop offset="1" stop-color="#F5DA80"/></linearGradient>
 <linearGradient id="lbx-gv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF3BF"/><stop offset=".5" stop-color="#E3B945"/><stop offset="1" stop-color="#9A7418"/></linearGradient>
-<linearGradient id="lbx-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A1226"/><stop offset="1" stop-color="#14040A"/></linearGradient>
+<linearGradient id="lbx-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2C2C31"/><stop offset="1" stop-color="#050506"/></linearGradient>
 <radialGradient id="lbx-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFC95A" stop-opacity=".3"/><stop offset="1" stop-color="#FFC95A" stop-opacity="0"/></radialGradient>
 <clipPath id="lbx-t"><rect width="132" height="132" rx="30"/></clipPath>
 </defs><g clip-path="url(#lbx-t)"><rect width="132" height="132" fill="url(#lbx-tile)"/><ellipse cx="66" cy="66" rx="62" ry="58" fill="url(#lbx-glow)"/></g><rect x="2.5" y="2.5" width="127" height="127" rx="28" fill="none" stroke="url(#lbx-g)" stroke-width="2.4"/><path d="M44 12h44l32 32v44l-32 32H44L12 88V44z" transform="translate(18 18) scale(.78)" fill="none" stroke="url(#lbx-g)" stroke-width="3.6"/><g transform="translate(66 66) scale(.88) translate(-65 -62.5)"><clipPath id="lbx-p3"><rect x="36" y="34" width="20" height="56" rx="9"/></clipPath><rect x="36" y="34" width="20" height="56" rx="9" fill="#F4F1EA"/><g clip-path="url(#lbx-p3)"><path d="M30 36L62 20" stroke="#1F4FBF" stroke-width="7"/><path d="M30 52L62 36" stroke="#D9202F" stroke-width="7"/><path d="M30 68L62 52" stroke="#1F4FBF" stroke-width="7"/><path d="M30 84L62 68" stroke="#D9202F" stroke-width="7"/><path d="M30 100L62 84" stroke="#1F4FBF" stroke-width="7"/><path d="M30 116L62 100" stroke="#D9202F" stroke-width="7"/><path d="M30 132L62 116" stroke="#1F4FBF" stroke-width="7"/></g>
