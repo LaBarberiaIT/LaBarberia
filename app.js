@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 // ---------- CONFIGURAZIONE ----------
 const SUPABASE_URL = 'https://zqpdzhauirembfcphzdg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_RiqlAyj7qLzz77cDwecwcQ_a0DPem7H';
+const VAPID_PUBLIC = 'BLvs-fIdOsrvxWN3uP_uogtObIWI7PF7VL23d6W9fxjEvF8Fny2M_HB-GbS-SKaUfqiG05JBJ6Qpz1QIpgfzhbg'; // chiave pubblica notifiche
 const EMAIL_DOMAIN = 'clienti.labarberia.app'; // il cliente non la vede mai
 const FALLBACK_ORIGIN = { lat: 41.8, lng: 12.21 }; // Focene, indicativo (si puo cambiare in business_settings)
 
@@ -42,6 +43,8 @@ rqStyle.textContent = `
 .rq-info div{display:flex;gap:9px;align-items:flex-start}
 .rq-info svg{flex:0 0 auto;margin-top:2px;color:var(--mut)}
 .rq-note{font-size:13px;color:var(--gold);background:rgba(201,162,75,.08);border-radius:12px;padding:10px 12px}
+.rq-cn{font-size:13px;line-height:1.45;color:#E8C3B8;background:rgba(184,87,79,.12);border:1px solid rgba(184,87,79,.35);border-radius:12px;padding:10px 12px;white-space:pre-wrap}
+.rq-cn b{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#D98E80;margin-bottom:4px}
 .rq-links{display:flex;gap:8px}
 .rq-links a{flex:1;text-align:center;height:40px;line-height:40px;border-radius:12px;border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:14px;font-weight:600;background:var(--s2)}
 .rq-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -137,17 +140,19 @@ const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString()
 
 async function loadClient() {
   const uid = S.session.user.id;
-  const [bookings, pts, ledger, busy, prices, discs] = await Promise.all([
+  const [bookings, pts, ledger, busy, prices, discs, products] = await Promise.all([
     q(sb.from('bookings').select('*, services(name), booking_services(name), booking_products(qty, products(name)), addresses(street, city, notes, zone_id, lat, lng, distance_km)').eq('client_id', uid).order('starts_at', { ascending: false })),
     q(sb.from('client_points').select('points').eq('client_id', uid).maybeSingle()),
     q(sb.from('loyalty_ledger').select('*').eq('client_id', uid).order('created_at', { ascending: false }).limit(30)),
     loadBusy(),
     sb.rpc('my_prices').then((r) => (r.error ? [] : r.data || [])),
-    sb.rpc('my_discounts').then((r) => (r.error ? [] : r.data || []))
+    sb.rpc('my_discounts').then((r) => (r.error ? [] : r.data || [])),
+    q(sb.from('products').select('*').eq('active', true).order('sort_order').order('name'))
   ]);
   const myDiscounts = {}; discs.forEach((d) => { myDiscounts[d.reward_id] = d.discount_b; });
   const myPrices = {}; prices.forEach((p) => { myPrices[p.service_id] = p.price_b; });
-  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy, myPrices, myDiscounts });
+  Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy, myPrices, myDiscounts, products });
+  if (!S.pushDone) { S.pushDone = true; ensurePush(); }
   prefillClient();
 }
 
@@ -175,14 +180,16 @@ async function loadBarber() {
     q(sb.from('client_stats').select('*')),
     q(sb.from('client_points').select('*')),
     loadBusy(),
-    sb.from('client_private').select('client_id, tier').then((r) => (r.error ? [] : r.data || [])),
+    sb.from('client_private').select('client_id, tier, notes').then((r) => (r.error ? [] : r.data || [])),
     loadTierPrices(),
     loadTierDiscounts()
   ]);
-  const tiers = {}; tierRows.forEach((r) => { tiers[r.client_id] = r.tier || 1; });
+  const tiers = {}; const cnotes = {};
+  tierRows.forEach((r) => { tiers[r.client_id] = r.tier || 1; if (r.notes && r.notes.trim()) cnotes[r.client_id] = r.notes.trim(); });
   const sm = {}; stats.forEach((s) => { sm[s.client_id] = s; });
   const pm = {}; points.forEach((p) => { pm[p.client_id] = p.points; });
-  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy, tiers, tierPrices, tierDiscounts });
+  Object.assign(S.data, { bookings, clients, stats: sm, pts: pm, busy, tiers, tierPrices, tierDiscounts, cnotes });
+  if (!S.pushDone) { S.pushDone = true; ensurePush(); }
 }
 
 async function loadProfile(id) {
@@ -205,6 +212,31 @@ async function bootstrap() {
   if (S.profile.role === 'barber') await loadBarber(); else await loadClient();
   S.loading = false;
   render();
+}
+
+// ---------- NOTIFICHE ----------
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64ToU8 = (b64) => { const p = '='.repeat((4 - (b64.length % 4)) % 4); const r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+
+async function subscribePush() {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
+  const j = sub.toJSON();
+  await q(sb.rpc('save_push', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
+}
+
+// se il permesso c'è già, rinnova in silenzio l'iscrizione di questo dispositivo
+function ensurePush() {
+  if (pushOk() && Notification.permission === 'granted') subscribePush().catch((e) => console.warn('push', e));
+}
+
+function pushBanner() {
+  if (!pushOk()) return `<div class="rq-note" style="color:var(--soft)">Notifiche non disponibili qui. Su iPhone aggiungi prima l'app alla schermata Home e aprila da lì.</div>`;
+  const p = Notification.permission;
+  if (p === 'denied') return `<div class="rq-note" style="color:var(--soft)">Le notifiche sono bloccate. Abilitale dalle impostazioni del sito nel browser.</div>`;
+  if (p === 'granted') return `<div class="row" style="align-items:center"><span class="hint">Notifiche attive su questo dispositivo</span><button class="btn ghost sm" style="width:auto;padding:0 14px" data-act="testPush">Prova</button></div>`;
+  return `<button class="btn line" data-act="enablePush">Attiva le notifiche</button>`;
 }
 
 // ---------- VISTE ----------
@@ -300,9 +332,10 @@ function slotGroup(title, list, f) {
 }
 
 function productSection(f) {
-  const prods = S.data.products || [];
+  const prods = (S.data.products || []).filter((p) => (p.stock || 0) > 0);
   if (!prods.length) return '';
   f.prods = f.prods || {};
+  prods.forEach((p) => { if ((f.prods[p.id] || 0) > p.stock) f.prods[p.id] = p.stock; });
   return `<section><h3 class="label">Prodotti in vendita · facoltativo</h3>
   ${prods.map((p) => { const n = f.prods[p.id] || 0; return `<div class="opt ${n ? 'on' : ''}" style="cursor:default"><span><b>${esc(p.name)}</b><small>${B(p.price_b)}</small></span><span style="display:flex;align-items:center;gap:10px"><button class="btn ghost sm" style="width:40px;padding:0" data-act="prodQty" data-id="${esc(p.id)}" data-d="-1" aria-label="Meno">−</button><b style="min-width:16px;text-align:center">${n}</b><button class="btn ghost sm" style="width:40px;padding:0" data-act="prodQty" data-id="${esc(p.id)}" data-d="1" aria-label="Più">+</button></span></div>`; }).join('')}
   </section>`;
@@ -339,7 +372,7 @@ function bookView() {
   const base = chosen.reduce((a, x) => a + svcPrice(x), 0);
   const rwSel = !S.bookFor && f.reward ? (S.data.rewards || []).find((r) => r.id === f.reward) : null;
   const disc = rwSel ? Math.min(rewardDiscount(rwSel), base) : 0;
-  const prodTotal = (S.data.products || []).reduce((a, p) => a + ((f.prods || {})[p.id] || 0) * p.price_b, 0);
+  const prodTotal = (S.data.products || []).filter((p) => (p.stock || 0) > 0).reduce((a, p) => a + Math.min((f.prods || {})[p.id] || 0, p.stock) * p.price_b, 0);
   const total = base - disc + prodTotal + fee;
   const forC = S.bookFor ? S.data.clients.find((c) => c.id === S.bookFor) : null;
   const saved = !forC && !f.editData && (f.first || '').trim() && (f.street || '').trim() && zone;
@@ -355,6 +388,7 @@ function bookView() {
     ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(svcPrice(x))}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
     ${chosen.length ? `<p class="hint">Durata totale: ${dur} min · riserva un'ora in agenda</p>` : '<p class="hint">Scegli almeno un servizio.</p>'}
   </section>
+  ${forC && (S.data.cnotes || {})[forC.id] ? `<div class="rq-cn"><b>Note cliente</b>${esc(S.data.cnotes[forC.id])}</div>` : ''}
   ${productSection(f)}
   ${forC ? '' : rewardSection(f)}
   ${saved ? `<section><h3 class="label">I tuoi dati</h3><div class="card"><div class="col"><span class="title">${esc((f.first || '') + ' ' + (f.last || ''))}</span><span style="color:var(--soft);font-size:14px">${esc([f.street, f.city].filter(Boolean).join(', '))}${f.notes ? ' · ' + esc(f.notes) : ''}</span>${zone ? `<span class="mut" style="font-size:13px">${esc(zone.name)}</span>` : ''}</div><button class="btn ghost sm" style="margin-top:10px" data-act="editData">Modifica</button></div></section>` : `<section><h3 class="label">Dove ti raggiungo</h3><div class="stack">
@@ -389,7 +423,7 @@ function bookingCard(b, mine) {
 
 function mineView() {
   const list = S.data.bookings;
-  return `<div class="screen"><h2>Le mie prenotazioni</h2>
+  return `<div class="screen"><h2>Le mie prenotazioni</h2>${pushBanner()}
   ${list.length ? list.map((b) => bookingCard(b, true)).join('') : '<div class="empty">Non hai ancora prenotazioni.<br>Vai su Prenota per la prima.</div>'}</div>`;
 }
 
@@ -445,6 +479,7 @@ function reqCard(b) {
     <div>${ICO_CAR}<span>${fee}</span></div>
   </div>
   ${b.client_notes ? `<div class="rq-note">${esc(b.client_notes)}</div>` : ''}
+  ${(S.data.cnotes || {})[b.client_id] ? `<div class="rq-cn"><b>Note cliente</b>${esc(S.data.cnotes[b.client_id])}</div>` : ''}
   <div class="rq-links"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQ)}" target="_blank" rel="noopener">Apri in Maps</a>${c.phone ? `<a href="tel:${esc(c.phone)}">Chiama</a>` : ''}</div>
   <div class="rq-actions">${actions}</div></div>`;
 }
@@ -473,6 +508,7 @@ function requestsView() {
   }
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
   <button class="btn line" data-act="newBooking">+ Nuovo appuntamento</button>
+  ${pushBanner()}
   <div class="rq-tabs">${groups.map(([k, n]) => `<button class="${t === k ? 'on' : ''}" data-act="reqTab" data-v="${k}">${n}<i>${all.filter((b) => b.status === k).length}</i></button>`).join('')}</div>
   <section>${body || `<div class="empty">${empty}</div>`}</section></div>`;
 }
@@ -561,14 +597,14 @@ function manageView() {
   ${d.zones.map((z) => `<div class="two" style="align-items:end;margin-bottom:10px"><div class="col"><b style="font-weight:500">${esc(z.name)}</b></div><div><label class="fl" for="z_${esc(z.id)}">Costo (B)</label><input id="z_${esc(z.id)}" data-bind="z_${esc(z.id)}" type="number" inputmode="numeric" min="0" placeholder="Da concordare" value="${esc(f['z_' + z.id] ?? (z.needs_quote || z.fee_b == null ? '' : z.fee_b))}"></div></div>`).join('')}
   <p class="hint">Lascia vuoto per "da concordare".</p><button class="btn ghost sm" style="margin-top:10px" data-act="saveZones">Salva trasferta</button></section>
   <section><h3 class="label">Servizi</h3>${d.services.map((s) => item('svc', s, `${s.duration_min} min · ${B(s.price_b)}${[2, 3].map((t) => { const p = (d.tierPrices || []).find((x) => x.service_id === s.id && x.tier === t); return p ? ` · ${t}ª ${B(p.price_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="svc">+ Aggiungi servizio</button></section>
-  <section><h3 class="label">Prodotti in vendita</h3>${d.products.map((p) => item('prod', p, B(p.price_b))).join('')}<button class="btn line sm" data-act="newItem" data-kind="prod">+ Aggiungi prodotto</button></section>
+  <section><h3 class="label">Prodotti in vendita</h3>${d.products.map((p) => item('prod', p, `${B(p.price_b)} · ${(p.stock ?? 0) > 0 ? p.stock + ' disponibili' : 'esaurito (il cliente non lo vede)'}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="prod">+ Aggiungi prodotto</button></section>
   <section><h3 class="label">Premi fidelity</h3>${d.rewards.map((r) => item('rew', r, `${r.cost_points} punti${r.service_id ? ' · richiede ' + esc((d.services.find((x) => x.id === r.service_id) || {}).name || 'servizio') : ''} · sconto ${B(r.discount_b || 0)}${[2, 3].map((t) => { const p = (d.tierDiscounts || []).find((x) => x.reward_id === r.id && x.tier === t); return p ? ` · ${t}ª ${B(p.discount_b)}` : ''; }).join('')}`)).join('')}<button class="btn line sm" data-act="newItem" data-kind="rew">+ Aggiungi premio</button></section>
   <button class="btn ghost" data-act="logout">Esci</button></div>`;
 }
 
 const KINDS = {
   svc: { table: 'services', title: 'Servizio', fields: [['name', 'Nome', 'text'], ['duration_min', 'Durata (minuti)', 'number'], ['price_b', 'Prezzo prima linea (B)', 'number']] },
-  prod: { table: 'products', title: 'Prodotto', fields: [['name', 'Nome', 'text'], ['price_b', 'Prezzo (B)', 'number']] },
+  prod: { table: 'products', title: 'Prodotto', fields: [['name', 'Nome', 'text'], ['price_b', 'Prezzo (B)', 'number'], ['stock', 'Quantità disponibile', 'number']] },
   rew: { table: 'rewards', title: 'Premio', fields: [['name', 'Nome', 'text'], ['cost_points', 'Punti necessari', 'number'], ['discount_b', 'Sconto prima linea (B)', 'number']] }
 };
 const listOf = (kind) => ({ svc: S.data.services, prod: S.data.products, rew: S.data.rewards }[kind]);
@@ -638,6 +674,22 @@ const actions = {
       render();
       throw err;
     }
+  },
+
+  async enablePush() {
+    const p = await Notification.requestPermission();
+    if (p !== 'granted') { render(); throw new Error('Permesso notifiche non concesso.'); }
+    await subscribePush();
+    render();
+    toast('Notifiche attivate.');
+  },
+
+  async testPush() {
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/push`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ type: 'test' }) }).catch(() => { throw new Error('Connessione assente.'); });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || 'Prova non riuscita.');
+    toast(j.sent ? 'Notifica inviata.' : 'Nessun dispositivo registrato: riattiva le notifiche.');
   },
 
   async logout() {
@@ -792,6 +844,8 @@ const actions = {
 
   async saveNotes() {
     await q(sb.from('client_private').upsert({ client_id: S.clientId, notes: S.form.notes || '' }));
+    S.data.cnotes = { ...(S.data.cnotes || {}) };
+    if ((S.form.notes || '').trim()) S.data.cnotes[S.clientId] = S.form.notes.trim(); else delete S.data.cnotes[S.clientId];
     toast('Note salvate.');
   },
 
@@ -831,7 +885,8 @@ const actions = {
 
   prodQty(ds) {
     const f = S.form; f.prods = f.prods || {};
-    f.prods[ds.id] = Math.max(0, Math.min(9, (f.prods[ds.id] || 0) + +ds.d));
+    const pr = (S.data.products || []).find((x) => x.id === ds.id);
+    f.prods[ds.id] = Math.max(0, Math.min(pr ? pr.stock || 0 : 0, (f.prods[ds.id] || 0) + +ds.d));
     render();
   },
 
@@ -983,7 +1038,7 @@ async function createBooking(clientId, status) {
   const rw = !byBarber && f.reward ? (S.data.rewards || []).find((r) => r.id === f.reward) : null;
   if (rw && rw.service_id && !chosen.some((x) => x.id === rw.service_id)) throw new Error('Per usare il premio scegli anche il servizio collegato.');
   if (rw) svc.price_b = Math.max(0, svc.price_b - rewardDiscount(rw));
-  const prodRows = (S.data.products || []).filter((p) => ((f.prods || {})[p.id] || 0) > 0).map((p) => ({ product_id: p.id, qty: f.prods[p.id], unit_price_b: p.price_b }));
+  const prodRows = (S.data.products || []).filter((p) => (p.stock || 0) > 0 && ((f.prods || {})[p.id] || 0) > 0).map((p) => ({ product_id: p.id, qty: f.prods[p.id], unit_price_b: p.price_b }));
   svc.price_b += prodRows.reduce((a, r) => a + r.qty * r.unit_price_b, 0);
   const start = manual || new Date(`${f.day}T${f.time}:00`);
   if (Number.isNaN(start.getTime())) throw new Error('Data o ora non valide.');
