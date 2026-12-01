@@ -17,6 +17,39 @@ const B = (n) => `${esc(n)}<span class="coin">B</span>`;
 const DOW = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const pad = (n) => String(n).padStart(2, '0');
+
+const rqStyle = document.createElement('style');
+rqStyle.textContent = `
+.rq-tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.rq-tabs::-webkit-scrollbar{display:none}
+.rq-tabs button{flex:0 0 auto;height:42px;padding:0 8px 0 15px;border-radius:999px;border:1px solid var(--line);background:var(--s1);color:var(--soft);font:600 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
+.rq-tabs button.on{border-color:var(--gold);color:var(--gold);background:rgba(201,162,75,.1)}
+.rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:var(--line);color:var(--text);font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
+.rq-tabs button.on i{background:var(--gold);color:#0E0E0F}
+.rq-day{font:600 12px Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:20px 2px 10px;display:flex;align-items:center;gap:10px}
+.rq-day::after{content:'';flex:1;height:1px;background:var(--line)}
+.rq{background:var(--s1);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:18px;padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
+.rq.st-confirmed{border-left-color:#5FA777}
+.rq.st-rejected,.rq.st-not_completed{border-left-color:#B8574F}
+.rq.st-completed{border-left-color:var(--mut)}
+.rq-top{display:flex;align-items:flex-start;gap:14px}
+.rq-time{font:600 28px 'Playfair Display',serif;color:var(--text);line-height:1}
+.rq-time small{font:500 13px Inter,sans-serif;color:var(--mut);margin-left:6px}
+.rq-name{font-size:16px;font-weight:600;color:var(--text);margin-top:6px}
+.rq-price{margin-left:auto;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.rq-sv{display:flex;flex-wrap:wrap;gap:6px}
+.rq-sv span{font-size:12.5px;padding:5px 11px;border-radius:999px;background:rgba(201,162,75,.1);border:1px solid rgba(201,162,75,.35);color:var(--gold)}
+.rq-info{display:flex;flex-direction:column;gap:7px;font-size:14px;color:var(--soft);line-height:1.4}
+.rq-info div{display:flex;gap:9px;align-items:flex-start}
+.rq-info svg{flex:0 0 auto;margin-top:2px;color:var(--mut)}
+.rq-note{font-size:13px;color:var(--gold);background:rgba(201,162,75,.08);border-radius:12px;padding:10px 12px}
+.rq-links{display:flex;gap:8px}
+.rq-links a{flex:1;text-align:center;height:40px;line-height:40px;border-radius:12px;border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:14px;font-weight:600;background:var(--s2)}
+.rq-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rq-actions .btn{width:100%}
+.rq-actions .wide{grid-column:1/-1}
+`;
+document.head.appendChild(rqStyle);
 const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const fmtWhen = (iso) => { const d = new Date(iso); return `${DOW[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} · ${hhmm(d)}`; };
@@ -238,6 +271,17 @@ function slotGroup(title, list, f) {
   return `${title ? `<p class="hint" style="margin:12px 0 8px">${title}</p>` : ''}<div class="grid3">${list.map((s) => `<button class="slot ${s.taken ? 'taken' : ''} ${f.time === s.time && !s.taken ? 'on' : ''}" ${s.taken ? 'disabled' : ''} data-act="pick" data-k="time" data-v="${s.time}">${s.time}</button>`).join('')}</div>`;
 }
 
+function rewardSection(f) {
+  const pts = S.data.points || 0;
+  const avail = (S.data.rewards || []).filter((r) => r.cost_points <= pts);
+  if (!avail.length) return '';
+  if (f.reward && !avail.some((r) => r.id === f.reward)) f.reward = '';
+  return `<section><h3 class="label">Usa i tuoi punti · facoltativo</h3>
+    <p class="hint" style="margin:-4px 0 10px">Hai ${pts} punti. Se la prenotazione viene annullata o rifiutata, i punti tornano sul tuo conto.</p>
+    <button class="opt ${!f.reward ? 'on' : ''}" data-act="pick" data-k="reward" data-v=""><span><b>Nessun premio</b></span></button>
+    ${avail.map((r) => `<button class="opt ${f.reward === r.id ? 'on' : ''}" data-act="pick" data-k="reward" data-v="${esc(r.id)}"><span><b>${esc(r.name)}</b></span><span class="gold">${r.cost_points} pt</span></button>`).join('')}</section>`;
+}
+
 function bookView() {
   const f = S.form;
   const svcs = S.data.services;
@@ -248,7 +292,8 @@ function bookView() {
   const forClient = !S.bookFor;
   const days = forClient ? dayOptions({ ahead: MAX_DAYS_AHEAD }) : dayOptions();
   if ((!f.day || !days.some((d) => isoDay(d) === f.day)) && days[0]) f.day = isoDay(days[0]);
-  const slots = slotList(f.day, svc);
+  const slots = slotList(f.day, svc || { duration_min: 60 });
+  if (f.time && slots.find((x) => x.time === f.time)?.taken !== false) f.time = null;
   const zone = S.data.zones.find((z) => z.id === f.zone);
   const fee = zone && !zone.needs_quote && zone.fee_b != null ? zone.fee_b : 0;
   const total = chosen.reduce((a, x) => a + x.price_b, 0) + fee;
@@ -256,16 +301,17 @@ function bookView() {
   const saved = !forC && !f.editData && (f.first || '').trim() && (f.street || '').trim() && zone;
   return `<div class="screen">
   <div><p class="eyebrow">${forC ? 'Area barbiere' : 'A domicilio'}</p><h2>${forC ? 'Prenota per ' + esc(forC.full_name || 'il cliente') : 'Prenota il tuo taglio'}</h2></div>
-  <section><h3 class="label">Servizi · puoi sceglierne più di uno</h3>
-    ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(x.price_b)}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
-    ${chosen.length ? `<p class="hint">Durata totale: ${dur} min</p>` : '<p class="hint">Scegli almeno un servizio.</p>'}
-  </section>
   <section><h3 class="label">Giorno${forClient ? ' · fino a ' + MAX_DAYS_AHEAD + ' giorni da oggi' : ''}</h3>
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
   </section>
   <section><h3 class="label">Orario</h3>
-    ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}<p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
+    ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}<p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.${chosen.length ? '' : ' Dopo aver scelto i servizi gli orari si aggiornano in base alla durata.'}</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
   </section>
+  <section><h3 class="label">Servizi · puoi sceglierne più di uno</h3>
+    ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(x.price_b)}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
+    ${chosen.length ? `<p class="hint">Durata totale: ${dur} min</p>` : '<p class="hint">Scegli almeno un servizio.</p>'}
+  </section>
+  ${forC ? '' : rewardSection(f)}
   ${saved ? `<section><h3 class="label">I tuoi dati</h3><div class="card"><div class="col"><span class="title">${esc((f.first || '') + ' ' + (f.last || ''))}</span><span style="color:var(--soft);font-size:14px">${esc([f.street, f.city].filter(Boolean).join(', '))}${f.notes ? ' · ' + esc(f.notes) : ''}</span>${zone ? `<span class="mut" style="font-size:13px">${esc(zone.name)}</span>` : ''}</div><button class="btn ghost sm" style="margin-top:10px" data-act="editData">Modifica</button></div></section>` : `<section><h3 class="label">Dove ti raggiungo</h3><div class="stack">
     ${forC ? '' : `<div class="two">${field('first', 'Nome', 'autocomplete="given-name" placeholder="Nome"')}${field('last', 'Cognome', 'autocomplete="family-name" placeholder="Cognome"')}</div>`}
     ${field('street', 'Via e numero civico', 'autocomplete="street-address" placeholder="Via e numero civico"')}
@@ -324,23 +370,45 @@ function barberView() {
   return body + nav(tabs);
 }
 
+const ICO_PIN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+const ICO_CAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 13l2-6h14l2 6M3 13v5h3v-2h12v2h3v-5M3 13h18"/></svg>';
+
 function reqCard(b) {
   const c = b.profiles || {}, a = b.addresses || {};
-  const fee = b.travel_fee_b == null ? 'trasferta da concordare' : b.travel_fee_b === 0 ? 'trasferta gratis' : `trasferta ${B(b.travel_fee_b)}`;
+  const st = new Date(b.starts_at), en = new Date(st.getTime() + b.duration_min * 60000);
+  const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const names = (b.booking_services && b.booking_services.length ? b.booking_services.map((x) => x.name) : [b.services && b.services.name]).filter(Boolean);
+  const fee = b.travel_fee_b == null ? 'Trasferta da concordare' : b.travel_fee_b === 0 ? 'Trasferta gratuita' : `Trasferta ${B(b.travel_fee_b)}`;
   const mapQ = a.lat != null ? `${a.lat},${a.lng}` : [a.street, a.city].filter(Boolean).join(', ');
   const pending = b.status === 'pending', rej = b.status === 'rejected', done = b.status === 'completed', nc = b.status === 'not_completed', closed = rej || done || nc;
-  return `<div class="card ${pending ? 'hi' : ''}">
-  <div class="row"><div class="col"><span class="title">${esc(c.full_name || 'Cliente')}</span><span style="color:var(--soft);font-size:14px">${esc(svcNames(b))} · ${B(b.price_b)}</span></div>
-  <span class="pill ${pending ? '' : rej || nc ? 'bad' : 'ok'}">${pending ? 'Da confermare' : STATUS[b.status]}</span></div>
-  <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b>
-  <span>${esc([a.street, a.city].filter(Boolean).join(', '))}${a.notes ? ' · ' + esc(a.notes) : ''}</span>
-  <span>${fee}</span>
-  <span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQ)}" target="_blank" rel="noopener">Apri in Maps</a>${c.phone ? ` · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</span></div>
-  ${b.client_notes ? `<p class="hint">${esc(b.client_notes)}</p>` : ''}
-  ${closed ? `<div class="actions">${rej ? `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta comunque</button>` : `<button class="btn ghost sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Rimetti tra le confermate</button>`}${nc ? `<button class="btn danger sm" data-act="delBooking" data-id="${esc(b.id)}">Elimina dal registro</button>` : ''}</div></div>` : `<div class="actions">
-  ${pending ? `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta</button>` : `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="completed">Completata</button><button class="btn ghost sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="not_completed">Non completata</button>`}
-  <button class="btn ghost sm" data-act="editBooking" data-id="${esc(b.id)}">Modifica</button>
-  <button class="btn danger sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="${pending ? 'rejected' : 'cancelled'}">${pending ? 'Rifiuta' : 'Annulla'}</button></div></div>`}`;
+  const btn = (cls, st2, label, wide) => `<button class="btn ${cls} sm ${wide ? 'wide' : ''}" data-act="setStatus" data-id="${esc(b.id)}" data-s="${st2}">${label}</button>`;
+  let actions;
+  if (pending) actions = `${btn('', 'confirmed', 'Accetta', true)}<button class="btn ghost sm" data-act="editBooking" data-id="${esc(b.id)}">Modifica</button>${btn('danger', 'rejected', 'Rifiuta')}`;
+  else if (b.status === 'confirmed') actions = `${btn('', 'completed', 'Completata', true)}${btn('ghost', 'not_completed', 'Non completata')}<button class="btn ghost sm" data-act="editBooking" data-id="${esc(b.id)}">Modifica</button>${btn('danger', 'cancelled', 'Annulla appuntamento', true)}`;
+  else if (rej) actions = btn('', 'confirmed', 'Accetta comunque', true);
+  else actions = `${btn('ghost', 'confirmed', 'Rimetti tra le confermate', !nc)}${nc ? `<button class="btn danger sm" data-act="delBooking" data-id="${esc(b.id)}">Elimina dal registro</button>` : ''}`;
+  return `<div class="rq st-${b.status}">
+  <div class="rq-top">
+    <div><div class="rq-time">${hm(st)}<small>– ${hm(en)}</small></div><div class="rq-name">${esc(c.full_name || 'Cliente')}</div></div>
+    <div class="rq-price"><span class="pill ${pending ? '' : rej || nc ? 'bad' : 'ok'}">${STATUS[b.status]}</span><span class="gold" style="font-weight:600">${B(b.price_b)}</span></div>
+  </div>
+  <div class="rq-sv">${names.map((n) => `<span>${esc(n)}</span>`).join('')}</div>
+  <div class="rq-info">
+    <div>${ICO_PIN}<span>${esc([a.street, a.city].filter(Boolean).join(', ') || 'Indirizzo non indicato')}${a.notes ? ' · ' + esc(a.notes) : ''}</span></div>
+    <div>${ICO_CAR}<span>${fee}</span></div>
+  </div>
+  ${b.client_notes ? `<div class="rq-note">${esc(b.client_notes)}</div>` : ''}
+  <div class="rq-links"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQ)}" target="_blank" rel="noopener">Apri in Maps</a>${c.phone ? `<a href="tel:${esc(c.phone)}">Chiama</a>` : ''}</div>
+  <div class="rq-actions">${actions}</div></div>`;
+}
+
+function dayLabel(iso) {
+  const d = new Date(iso);
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const d0 = new Date(d); d0.setHours(0, 0, 0, 0);
+  const diff = Math.round((d0 - t0) / 864e5);
+  const base = d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  return diff === 0 ? `Oggi · ${base}` : diff === 1 ? `Domani · ${base}` : base;
 }
 
 function requestsView() {
@@ -350,10 +418,16 @@ function requestsView() {
   const list = all.filter((b) => b.status === t);
   if (t !== 'pending' && t !== 'confirmed') list.sort((a, b) => b.starts_at.localeCompare(a.starts_at));
   const empty = { pending: 'Nessuna richiesta in attesa.', confirmed: 'Nessun appuntamento confermato.', rejected: 'Nessuna richiesta rifiutata.', completed: 'Nessun servizio completato.', not_completed: 'Nessun appuntamento non completato.' }[t];
+  let lastDay = '', body = '';
+  for (const b of list) {
+    const key = isoDay(new Date(b.starts_at));
+    if (key !== lastDay) { body += `<div class="rq-day">${esc(dayLabel(b.starts_at))}</div>`; lastDay = key; }
+    body += reqCard(b);
+  }
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
   <button class="btn line" data-act="newBooking">+ Nuovo appuntamento</button>
-  <div class="chips" style="flex-wrap:wrap">${groups.map(([k, n]) => `<button class="chip ${t === k ? 'on' : ''}" style="width:auto;padding:0 14px" data-act="reqTab" data-v="${k}"><b style="font-size:14px">${n} (${all.filter((b) => b.status === k).length})</b></button>`).join('')}</div>
-  <section>${list.length ? list.map(reqCard).join('') : `<div class="empty">${empty}</div>`}</section></div>`;
+  <div class="rq-tabs">${groups.map(([k, n]) => `<button class="${t === k ? 'on' : ''}" data-act="reqTab" data-v="${k}">${n}<i>${all.filter((b) => b.status === k).length}</i></button>`).join('')}</div>
+  <section>${body || `<div class="empty">${empty}</div>`}</section></div>`;
 }
 
 function clientsView() {
@@ -813,16 +887,21 @@ async function createBooking(clientId, status) {
   if (!zone) throw new Error('Scegli la distanza da Focene.');
   if (!byBarber && !(f.first || '').trim()) throw new Error('Inserisci il tuo nome.');
   if (!byBarber && !(f.last || '').trim()) throw new Error('Inserisci il tuo cognome.');
+  const rw = !byBarber && f.reward ? (S.data.rewards || []).find((r) => r.id === f.reward) : null;
   const start = manual || new Date(`${f.day}T${f.time}:00`);
   if (Number.isNaN(start.getTime())) throw new Error('Data o ora non valide.');
   S.data.busy = await loadBusy();
   if (!manual && slotList(f.day, svc).find((x) => x.time === f.time)?.taken) { f.time = null; render(); throw new Error("Quell'orario è appena stato occupato. Scegline un altro."); }
   if (!byBarber && name !== S.profile.full_name) { await q(sb.from('profiles').update({ full_name: name }).eq('id', clientId)); S.profile.full_name = name; }
   const addr = await q(sb.from('addresses').insert({ client_id: clientId, street, city: (f.city || '').trim() || null, notes: (f.notes || '').trim() || null, lat: f.lat ?? null, lng: f.lng ?? null, distance_km: f.km ?? null, zone_id: zone.id }).select().single());
-  const bk = await q(sb.from('bookings').insert({ client_id: clientId, service_id: chosen[0].id, address_id: addr.id, starts_at: start.toISOString(), duration_min: svc.duration_min, travel_min: S.data.settings.buffer_min ?? 10, price_b: svc.price_b, travel_fee_b: zone.needs_quote ? null : zone.fee_b, status }).select('id').single());
+  const bk = await q(sb.from('bookings').insert({ client_id: clientId, service_id: chosen[0].id, address_id: addr.id, starts_at: start.toISOString(), duration_min: svc.duration_min, travel_min: S.data.settings.buffer_min ?? 10, price_b: svc.price_b, travel_fee_b: zone.needs_quote ? null : zone.fee_b, status, client_notes: !byBarber && rw ? `Premio con punti: ${rw.name}` : null }).select('id').single());
+  if (rw) {
+    try { await q(sb.rpc('redeem_reward_for_booking', { p_reward: rw.id, p_booking: bk.id })); }
+    catch (err) { await sb.from('bookings').update({ status: 'cancelled' }).eq('id', bk.id); await loadClient(); render(); throw new Error('Non è stato possibile usare i punti: ' + errMsg(err)); }
+  }
   await q(sb.from('booking_services').insert(chosen.map((x) => ({ booking_id: bk.id, service_id: x.id, name: x.name, duration_min: x.duration_min, price_b: x.price_b }))));
   if (byBarber) Object.assign(f, { svcs: [], time: null, street: '', city: '', notes: '', lat: null, lng: null, km: null, zone: null, manual_dt: '' });
-  else Object.assign(f, { svcs: [], time: null, editData: false });
+  else Object.assign(f, { svcs: [], time: null, editData: false, reward: '' });
   window.scrollTo(0, 0);
   if (byBarber) { S.bookFor = null; S.tab = 'req'; await loadBarber(); render(); toast('Appuntamento creato e confermato.'); }
   else { S.tab = 'mine'; await loadClient(); render(); toast('Richiesta inviata! Il barbiere la confermerà a breve.'); }
