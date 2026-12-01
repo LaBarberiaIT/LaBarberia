@@ -626,8 +626,7 @@ const actions = {
   toggleSvc(ds) {
     const cur = S.form.svcs || [];
     S.form.svcs = cur.includes(ds.v) ? cur.filter((x) => x !== ds.v) : [...cur, ds.v];
-    S.form.time = null;
-    render();
+    render(); // l'orario resta scelto; si deseleziona da solo solo se non basta più per la durata
   },
 
   pick(ds) {
