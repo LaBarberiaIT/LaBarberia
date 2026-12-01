@@ -87,16 +87,17 @@ const field = (k, label, attrs = '') => `<div><label class="fl" for="f_${k}">${l
 
 // ---------- DATI ----------
 async function loadCatalog() {
-  const [services, zones, workdays, daysoff, settings, products, rewards] = await Promise.all([
+  const [services, zones, workdays, daysoff, settings, products, rewards, blocked] = await Promise.all([
     q(sb.from('services').select('*').eq('active', true).order('sort_order').order('name')),
     q(sb.from('travel_zones').select('*').order('sort_order')),
     q(sb.from('working_days').select('*').order('weekday')),
     q(sb.from('days_off').select('*').order('day')),
     q(sb.from('business_settings').select('*').eq('id', 1).maybeSingle()),
     q(sb.from('products').select('*').eq('active', true).order('sort_order').order('name')),
-    q(sb.from('rewards').select('*').eq('active', true).order('cost_points'))
+    q(sb.from('rewards').select('*').eq('active', true).order('cost_points')),
+    q(sb.from('blocked_slots').select('*').gte('day', isoDay(new Date())).order('day').order('start_time'))
   ]);
-  Object.assign(S.data, { services, zones, workdays, daysoff, settings: settings || {}, products, rewards });
+  Object.assign(S.data, { services, zones, workdays, daysoff, settings: settings || {}, products, rewards, blocked });
 }
 
 const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString(), p_to: new Date(Date.now() + 25 * 864e5).toISOString() }));
@@ -104,17 +105,32 @@ const loadBusy = () => q(sb.rpc('busy_slots', { p_from: new Date().toISOString()
 async function loadClient() {
   const uid = S.session.user.id;
   const [bookings, pts, ledger, busy] = await Promise.all([
-    q(sb.from('bookings').select('*, services(name), booking_services(name), addresses(street, city, notes)').eq('client_id', uid).order('starts_at', { ascending: false })),
+    q(sb.from('bookings').select('*, services(name), booking_services(name), addresses(street, city, notes, zone_id, lat, lng, distance_km)').eq('client_id', uid).order('starts_at', { ascending: false })),
     q(sb.from('client_points').select('points').eq('client_id', uid).maybeSingle()),
     q(sb.from('loyalty_ledger').select('*').eq('client_id', uid).order('created_at', { ascending: false }).limit(30)),
     loadBusy()
   ]);
   Object.assign(S.data, { bookings, points: pts ? pts.points : 0, ledger, busy });
+  prefillClient();
+}
+
+// ricorda nome, indirizzo e fascia dell'ultima prenotazione
+function prefillClient() {
+  const f = S.form;
+  if (S.profile && f.first === undefined) {
+    const parts = (S.profile.full_name || '').trim().split(/\s+/);
+    f.first = parts.shift() || ''; f.last = parts.join(' ');
+  }
+  const last = (S.data.bookings || []).find((b) => b.addresses && b.addresses.street);
+  if (last && !f.street) {
+    const a = last.addresses;
+    Object.assign(f, { street: a.street || '', city: a.city || '', notes: a.notes || '', zone: a.zone_id || f.zone || null, lat: a.lat ?? null, lng: a.lng ?? null, km: a.distance_km ?? null });
+  }
 }
 
 async function loadBarber() {
   const [bookings, clients, stats, points] = await Promise.all([
-    q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), booking_services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed']).order('starts_at')),
+    q(sb.from('bookings').select('*, profiles(full_name, phone), services(name), booking_services(name), addresses(street, city, notes, lat, lng)').in('status', ['pending', 'confirmed', 'rejected']).order('starts_at')),
     q(sb.from('profiles').select('*').eq('role', 'client').order('full_name')),
     q(sb.from('client_stats').select('*')),
     q(sb.from('client_points').select('*'))
@@ -138,7 +154,7 @@ async function bootstrap() {
   S.session = session;
   if (!session) { S.profile = null; S.loading = false; render(); return; }
   S.profile = await loadProfile(session.user.id);
-  S.form = { name: S.profile.full_name || '' };
+  S.form = {};
   S.tab = S.profile.role === 'barber' ? 'req' : 'book';
   await loadCatalog();
   if (S.profile.role === 'barber') await loadBarber(); else await loadClient();
@@ -194,12 +210,14 @@ function slotList(iso, svc) {
   const buf = st.buffer_min ?? 10;
   const toMin = (t) => { const [h, m] = t.split(':'); return +h * 60 + +m; };
   const open = toMin(row.open_time), close = toMin(row.close_time);
+  const blk = (S.data.blocked || []).filter((x) => x.day === iso).map((x) => [toMin(x.start_time), toMin(x.end_time)]);
   const now = Date.now() + 30 * 60000;
   const out = [];
   const breaks = [[row.break_start, row.break_end], [row.break2_start, row.break2_end]]
     .filter(([a, b]) => a && b && toMin(b) > toMin(a)).map(([a, b]) => [toMin(a), toMin(b)]).sort((x, y) => x[0] - y[0]);
   for (let m = open; m + svc.duration_min <= close; m += step) {
     if (breaks.some(([a, b]) => m < b && m + svc.duration_min > a)) continue;
+    if (blk.some(([a, b]) => m < b && m + svc.duration_min > a)) continue;
     const time = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
     const start = new Date(`${iso}T${time}:00`);
     const end = new Date(start.getTime() + (svc.duration_min + buf) * 60000);
@@ -230,6 +248,7 @@ function bookView() {
   const fee = zone && !zone.needs_quote && zone.fee_b != null ? zone.fee_b : 0;
   const total = chosen.reduce((a, x) => a + x.price_b, 0) + fee;
   const forC = S.bookFor ? S.data.clients.find((c) => c.id === S.bookFor) : null;
+  const saved = !forC && !f.editData && (f.first || '').trim() && (f.street || '').trim() && zone;
   return `<div class="screen">
   <div><p class="eyebrow">${forC ? 'Area barbiere' : 'A domicilio'}</p><h2>${forC ? 'Prenota per ' + esc(forC.full_name || 'il cliente') : 'Prenota il tuo taglio'}</h2></div>
   <section><h3 class="label">Servizi · puoi sceglierne più di uno</h3>
@@ -242,8 +261,9 @@ function bookView() {
   <section><h3 class="label">Orario</h3>
     ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}<p class="hint" style="margin-top:10px">Gli orari barrati non sono disponibili.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
   </section>
-  <section><h3 class="label">Dove ti raggiungo</h3><div class="stack">
-    ${field('street', 'Indirizzo', 'autocomplete="street-address" placeholder="Via e numero civico"')}
+  ${saved ? `<section><h3 class="label">I tuoi dati</h3><div class="card"><div class="col"><span class="title">${esc((f.first || '') + ' ' + (f.last || ''))}</span><span style="color:var(--soft);font-size:14px">${esc([f.street, f.city].filter(Boolean).join(', '))}${f.notes ? ' · ' + esc(f.notes) : ''}</span>${zone ? `<span class="mut" style="font-size:13px">${esc(zone.name)}</span>` : ''}</div><button class="btn ghost sm" style="margin-top:10px" data-act="editData">Modifica</button></div></section>` : `<section><h3 class="label">Dove ti raggiungo</h3><div class="stack">
+    ${forC ? '' : `<div class="two">${field('first', 'Nome', 'autocomplete="given-name" placeholder="Nome"')}${field('last', 'Cognome', 'autocomplete="family-name" placeholder="Cognome"')}</div>`}
+    ${field('street', 'Via e numero civico', 'autocomplete="street-address" placeholder="Via e numero civico"')}
     ${field('city', 'Città', 'placeholder="Città"')}
     ${field('notes', 'Note', 'placeholder="Citofono, scala, piano"')}
     <button class="btn line sm" data-act="geo">Usa la mia posizione</button>
@@ -251,8 +271,8 @@ function bookView() {
   <section><h3 class="label">Distanza da Focene</h3>
     ${S.data.zones.map((z) => `<button class="opt ${f.zone === z.id ? 'on' : ''}" data-act="pick" data-k="zone" data-v="${esc(z.id)}"><span><b>${esc(z.name)}</b></span><span class="gold">${feeTxt(z)}</span></button>`).join('')}
     <p class="hint">${f.km != null ? `Distanza in linea d'aria: circa ${f.km.toFixed(1)} km. ` : ''}Se non sei sicuro scegli la fascia più vicina: il barbiere verifica insieme a te.</p>
-  </section>
-  ${forC ? `<section><h3 class="label">Orario a mano (facoltativo)</h3>${field('manual_dt', 'Data e ora', 'type="datetime-local"')}<p class="hint" style="margin-top:8px">Se lo compili, vale al posto di giorno e orario scelti sopra.</p></section>` : `<section><h3 class="label">Il tuo nome</h3>${field('name', 'Nome e cognome', 'autocomplete="name" placeholder="Nome e cognome"')}</section>`}
+  </section>`}
+  ${forC ? `<section><h3 class="label">Orario a mano (facoltativo)</h3>${field('manual_dt', 'Data e ora', 'type="datetime-local"')}<p class="hint" style="margin-top:8px">Se lo compili, vale al posto di giorno e orario scelti sopra.</p></section>` : ''}
   <div class="total"><span class="mut">Totale</span><span class="v">${B(total)}${zone && zone.needs_quote ? '<small class="mut" style="font-weight:400"> + trasferta</small>' : ''}</span></div>
   ${forC ? '<button class="btn" data-act="submitFor">Crea appuntamento</button><button class="btn ghost" data-act="cancelBookFor">Annulla</button>' : '<button class="btn" data-act="submit">Invia richiesta</button>'}
   </div>`;
@@ -303,29 +323,31 @@ function reqCard(b) {
   const c = b.profiles || {}, a = b.addresses || {};
   const fee = b.travel_fee_b == null ? 'trasferta da concordare' : b.travel_fee_b === 0 ? 'trasferta gratis' : `trasferta ${B(b.travel_fee_b)}`;
   const mapQ = a.lat != null ? `${a.lat},${a.lng}` : [a.street, a.city].filter(Boolean).join(', ');
-  const pending = b.status === 'pending';
+  const pending = b.status === 'pending', rej = b.status === 'rejected';
   return `<div class="card ${pending ? 'hi' : ''}">
   <div class="row"><div class="col"><span class="title">${esc(c.full_name || 'Cliente')}</span><span style="color:var(--soft);font-size:14px">${esc(svcNames(b))} · ${B(b.price_b)}</span></div>
-  <span class="pill ${pending ? '' : 'ok'}">${pending ? 'Da confermare' : 'Confermata'}</span></div>
+  <span class="pill ${pending ? '' : rej ? '' : 'ok'}">${pending ? 'Da confermare' : rej ? 'Rifiutata' : 'Confermata'}</span></div>
   <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b>
   <span>${esc([a.street, a.city].filter(Boolean).join(', '))}${a.notes ? ' · ' + esc(a.notes) : ''}</span>
   <span>${fee}</span>
   <span><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQ)}" target="_blank" rel="noopener">Apri in Maps</a>${c.phone ? ` · <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</span></div>
   ${b.client_notes ? `<p class="hint">${esc(b.client_notes)}</p>` : ''}
-  <div class="actions">
+  ${rej ? `<div class="actions"><button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta comunque</button></div></div>` : `<div class="actions">
   ${pending ? `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="confirmed">Accetta</button>` : `<button class="btn sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="completed">Completata</button>`}
   <button class="btn ghost sm" data-act="editBooking" data-id="${esc(b.id)}">Modifica</button>
-  <button class="btn danger sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="${pending ? 'rejected' : 'cancelled'}">${pending ? 'Rifiuta' : 'Annulla'}</button></div></div>`;
+  <button class="btn danger sm" data-act="setStatus" data-id="${esc(b.id)}" data-s="${pending ? 'rejected' : 'cancelled'}">${pending ? 'Rifiuta' : 'Annulla'}</button></div></div>`}`;
 }
 
 function requestsView() {
   const all = S.data.bookings;
-  const pend = all.filter((b) => b.status === 'pending');
-  const conf = all.filter((b) => b.status === 'confirmed');
+  const t = S.reqTab || 'pending';
+  const groups = [['pending', 'Da confermare'], ['confirmed', 'Confermate'], ['rejected', 'Rifiutate']];
+  const list = all.filter((b) => b.status === t);
+  const empty = { pending: 'Nessuna richiesta in attesa.', confirmed: 'Nessun appuntamento confermato.', rejected: 'Nessuna richiesta rifiutata.' }[t];
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
   <button class="btn line" data-act="newBooking">+ Nuovo appuntamento</button>
-  <section><h3 class="label">Da confermare (${pend.length})</h3>${pend.length ? pend.map(reqCard).join('') : '<div class="empty">Nessuna richiesta in attesa.</div>'}</section>
-  <section><h3 class="label">Confermate (${conf.length})</h3>${conf.length ? conf.map(reqCard).join('') : '<div class="empty">Nessun appuntamento confermato.</div>'}</section></div>`;
+  <div class="chips" style="flex-wrap:wrap">${groups.map(([k, n]) => `<button class="chip ${t === k ? 'on' : ''}" style="width:auto;padding:0 14px" data-act="reqTab" data-v="${k}"><b style="font-size:14px">${n} (${all.filter((b) => b.status === k).length})</b></button>`).join('')}</div>
+  <section>${list.length ? list.map(reqCard).join('') : `<div class="empty">${empty}</div>`}</section></div>`;
 }
 
 function clientsView() {
@@ -349,7 +371,8 @@ function clientCardView() {
   ${field('pt_reason', 'Motivazione', 'placeholder="Es. taglio e barba"')}
   <div class="actions"><button class="btn ghost" data-act="ptSub">Togli</button><button class="btn" data-act="ptAdd">Aggiungi</button></div></div>
   <section><h3 class="label">Storico punti</h3>${cd.ledger.length ? cd.ledger.map(ledgerRow).join('') : '<div class="empty">Ancora nessun movimento.</div>'}</section>
-  <section><h3 class="label">Note private</h3><div class="stack"><textarea data-bind="notes" style="height:110px;padding:14px" placeholder="Es. cane in casa, preferisce la sera">${esc(S.form.notes ?? '')}</textarea><button class="btn ghost sm" data-act="saveNotes">Salva note</button></div></section></div>`;
+  <section><h3 class="label">Note private</h3><div class="stack"><textarea data-bind="notes" style="height:110px;padding:14px" placeholder="Es. cane in casa, preferisce la sera">${esc(S.form.notes ?? '')}</textarea><button class="btn ghost sm" data-act="saveNotes">Salva note</button></div></section>
+  <section><h3 class="label">Zona pericolosa</h3><button class="btn danger" data-act="deleteClient">Elimina account</button><p class="hint" style="margin-top:8px">Cancella prenotazioni, punti e note. Il cliente potrà registrarsi di nuovo da zero.</p></section></div>`;
 }
 
 function manageView() {
@@ -357,7 +380,7 @@ function manageView() {
   const hrs = d.workdays[0] || {};
   const f = S.form;
   if (f.h_open === undefined) f.h_open = (hrs.open_time || '09:00').slice(0, 5);
-  if (f.h_close === undefined) f.h_close = (hrs.close_time || '19:00').slice(0, 5);
+  if (f.h_close === undefined) f.h_close = (hrs.close_time || '19:00').slice(0, 5).replace('24:00', '00:00');
   if (f.h_bs === undefined) f.h_bs = (hrs.break_start || '').slice(0, 5);
   if (f.h_be === undefined) f.h_be = (hrs.break_end || '').slice(0, 5);
   if (f.h_bs2 === undefined) f.h_bs2 = (hrs.break2_start || '').slice(0, 5);
@@ -368,8 +391,15 @@ function manageView() {
   <div class="two" style="margin-top:14px">${field('h_open', 'Apertura', 'type="time"')}${field('h_close', 'Chiusura', 'type="time"')}</div>
   <div class="two" style="margin-top:10px">${field('h_bs', 'Pausa 1 dalle', 'type="time"')}${field('h_be', 'Pausa 1 alle', 'type="time"')}</div>
   <div class="two" style="margin-top:10px">${field('h_bs2', 'Pausa 2 dalle', 'type="time"')}${field('h_be2', 'Pausa 2 alle', 'type="time"')}</div>
-  <p class="hint" style="margin-top:8px">Gli orari di prenotazione sono ogni ora e saltano le pause. Lascia vuote le pause che non fai.</p>
+  <p class="hint" style="margin-top:8px">Per chiudere a mezzanotte metti 00:00 come chiusura. Gli orari di prenotazione sono ogni ora e saltano le pause. Lascia vuote le pause che non fai.</p>
   <button class="btn ghost sm" style="margin-top:10px" data-act="saveHours">Salva orari</button></section>
+  <section><h3 class="label">Blocca orari</h3>
+  ${(d.blocked || []).map((x) => `<div class="opt" style="cursor:default"><span><b>${esc(x.day.split('-').reverse().join('/'))} · ${esc(x.start_time.slice(0, 5))}–${esc(x.end_time.slice(0, 5))}</b><small>${esc(x.reason || '')}</small></span><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delBlock" data-id="${esc(x.id)}">Togli</button></div>`).join('')}
+  ${field('bl_day', 'Giorno', 'type="date"')}
+  <div class="two" style="margin-top:10px">${field('bl_from', 'Dalle', 'type="time"')}${field('bl_to', 'Alle', 'type="time"')}</div>
+  <div style="margin-top:10px">${field('bl_reason', 'Motivo (facoltativo)', 'placeholder="Es. impegno"')}</div>
+  <p class="hint" style="margin-top:8px">Blocca solo quelle ore in quel giorno, gli orari fissi restano uguali. Per mezzanotte metti 00:00.</p>
+  <button class="btn ghost sm" style="margin-top:10px" data-act="addBlock">Blocca</button></section>
   <section><h3 class="label">Giorni di chiusura</h3>
   ${d.daysoff.filter((x) => x.day >= isoDay(new Date())).map((x) => `<div class="opt" style="cursor:default"><span><b>${esc(x.day.split('-').reverse().join('/'))}</b><small>${esc(x.reason || '')}</small></span><button class="btn danger sm" style="width:auto;padding:0 14px" data-act="delOff" data-day="${esc(x.day)}">Togli</button></div>`).join('')}
   <div class="two">${field('off_day', 'Data', 'type="date"')}${field('off_reason', 'Motivo', 'placeholder="Ferie"')}</div>
@@ -610,8 +640,40 @@ const actions = {
     await loadCatalog(); render();
   },
 
+  editData() { S.form.editData = true; render(); },
+
+  async addBlock() {
+    const f = S.form, day = f.bl_day, a = f.bl_from, b = f.bl_to === '00:00' ? '24:00' : f.bl_to;
+    if (!day || !a || !b) throw new Error('Scegli giorno, ora di inizio e ora di fine.');
+    if (a >= b) throw new Error("L'ora di fine deve essere dopo quella di inizio.");
+    await q(sb.from('blocked_slots').insert({ day, start_time: a, end_time: b, reason: (f.bl_reason || '').trim() || null }));
+    Object.assign(f, { bl_from: '', bl_to: '', bl_reason: '' });
+    await loadCatalog(); render();
+    toast('Orario bloccato.');
+  },
+
+  async delBlock(ds) {
+    await q(sb.from('blocked_slots').delete().eq('id', ds.id));
+    await loadCatalog(); render();
+  },
+
+  reqTab(ds) { S.reqTab = ds.v; render(); },
+
+  async deleteClient() {
+    const c = S.data.clients.find((x) => x.id === S.clientId);
+    if (!c) return;
+    if (!confirm(`Eliminare ${c.full_name || 'questo cliente'}? Verranno cancellati prenotazioni, punti e note. Potrà ricreare un profilo da zero.`)) return;
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/delete-client`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ client_id: c.id }) }).catch(() => { throw new Error('Connessione assente. Controlla internet e riprova.'); });
+    if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || 'Eliminazione non riuscita.'); }
+    S.clientId = null; S.data.cd = null;
+    await loadBarber(); render();
+    toast('Cliente eliminato.');
+  },
+
   async saveHours() {
-    const o = S.form.h_open, c = S.form.h_close, bs = S.form.h_bs || '', be = S.form.h_be || '', bs2 = S.form.h_bs2 || '', be2 = S.form.h_be2 || '';
+    const o = S.form.h_open, bs = S.form.h_bs || '', be = S.form.h_be || '', bs2 = S.form.h_bs2 || '', be2 = S.form.h_be2 || '';
+    const c = S.form.h_close === '00:00' ? '24:00' : S.form.h_close;
     if (!o || !c || o >= c) throw new Error("L'apertura deve essere prima della chiusura.");
     if ((bs && !be) || (!bs && be)) throw new Error('Compila inizio e fine pausa, oppure lasciali vuoti.');
     if ((bs2 && !be2) || (!bs2 && be2)) throw new Error('Compila inizio e fine della seconda pausa, oppure lasciali vuoti.');
@@ -693,13 +755,14 @@ async function createBooking(clientId, status) {
   const chosen = S.data.services.filter((x) => (f.svcs || []).includes(x.id));
   const svc = chosen.length ? { duration_min: chosen.reduce((a, x) => a + x.duration_min, 0), price_b: chosen.reduce((a, x) => a + x.price_b, 0) } : null;
   const zone = S.data.zones.find((z) => z.id === f.zone);
-  const name = (f.name || '').trim(), street = (f.street || '').trim();
+  const name = [(f.first || '').trim(), (f.last || '').trim()].filter(Boolean).join(' '), street = (f.street || '').trim();
   const manual = byBarber && f.manual_dt ? new Date(f.manual_dt) : null;
   if (!svc) throw new Error('Scegli almeno un servizio.');
   if (!manual && (!f.day || !f.time)) throw new Error('Scegli giorno e orario.');
   if (!street) throw new Error("Inserisci l'indirizzo.");
   if (!zone) throw new Error('Scegli la distanza da Focene.');
-  if (!byBarber && !name) throw new Error('Inserisci il tuo nome.');
+  if (!byBarber && !(f.first || '').trim()) throw new Error('Inserisci il tuo nome.');
+  if (!byBarber && !(f.last || '').trim()) throw new Error('Inserisci il tuo cognome.');
   const start = manual || new Date(`${f.day}T${f.time}:00`);
   if (Number.isNaN(start.getTime())) throw new Error('Data o ora non valide.');
   S.data.busy = await loadBusy();
@@ -708,7 +771,8 @@ async function createBooking(clientId, status) {
   const addr = await q(sb.from('addresses').insert({ client_id: clientId, street, city: (f.city || '').trim() || null, notes: (f.notes || '').trim() || null, lat: f.lat ?? null, lng: f.lng ?? null, distance_km: f.km ?? null, zone_id: zone.id }).select().single());
   const bk = await q(sb.from('bookings').insert({ client_id: clientId, service_id: chosen[0].id, address_id: addr.id, starts_at: start.toISOString(), duration_min: svc.duration_min, travel_min: S.data.settings.buffer_min ?? 10, price_b: svc.price_b, travel_fee_b: zone.needs_quote ? null : zone.fee_b, status }).select('id').single());
   await q(sb.from('booking_services').insert(chosen.map((x) => ({ booking_id: bk.id, service_id: x.id, name: x.name, duration_min: x.duration_min, price_b: x.price_b }))));
-  Object.assign(f, { svcs: [], time: null, street: '', city: '', notes: '', lat: null, lng: null, km: null, zone: null, manual_dt: '' });
+  if (byBarber) Object.assign(f, { svcs: [], time: null, street: '', city: '', notes: '', lat: null, lng: null, km: null, zone: null, manual_dt: '' });
+  else Object.assign(f, { svcs: [], time: null, editData: false });
   window.scrollTo(0, 0);
   if (byBarber) { S.bookFor = null; S.tab = 'req'; await loadBarber(); render(); toast('Appuntamento creato e confermato.'); }
   else { S.tab = 'mine'; await loadClient(); render(); toast('Richiesta inviata! Il barbiere la confermerà a breve.'); }
