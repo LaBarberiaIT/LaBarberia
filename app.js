@@ -22,10 +22,10 @@ const pad = (n) => String(n).padStart(2, '0');
 const rqStyle = document.createElement('style');
 rqStyle.textContent = `
 .rq-tabs{display:flex;flex-direction:column;gap:8px}
-.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:2px solid #8a6a2a;background:var(--velvet);color:var(--soft);font:600 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
-.rq-tabs button.on{border-color:#FFE08A;color:#FFE08A;background:linear-gradient(180deg,#4a1226,#2d0814);box-shadow:0 0 18px rgba(255,200,90,.45)}
-.rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:var(--line);color:var(--text);font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
-.rq-tabs button.on i{background:var(--goldgrad);color:#3A0D1A}
+.rq-tabs button{width:100%;justify-content:space-between;height:48px;padding:0 10px 0 18px;border-radius:14px;border:2px solid #7A5810;background:linear-gradient(135deg,#8F6A12,#C9A24B 50%,#8F6A12);color:#2A0812;box-shadow:0 3px 0 #5a420c;font:800 14px Inter,sans-serif;display:flex;gap:8px;align-items:center;cursor:pointer}
+.rq-tabs button.on{border-color:#FFF3BF;color:#3A0D1A;background:var(--goldgrad);background-size:220% 100%;animation:lbShine 4.5s linear infinite;box-shadow:0 0 22px rgba(255,200,90,.7),0 3px 0 #6a4a0c,inset 0 1px 0 rgba(255,255,255,.7)}
+.rq-tabs i{font-style:normal;min-width:24px;height:24px;border-radius:12px;background:#3A0D1A;color:#FFE08A;font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
+.rq-tabs button.on i{background:#3A0D1A;color:#FFE08A}
 .rq-day{font:700 12px 'Cinzel Decorative',serif;letter-spacing:.2em;text-transform:uppercase;color:var(--mut);margin:20px 2px 10px;display:flex;align-items:center;gap:10px}
 .rq-day{color:#FFD66B}.rq-day::before{content:'';width:8px;height:8px;background:#FFE08A;transform:rotate(45deg);box-shadow:0 0 8px #FFD66B}.rq-day::after{content:'';flex:1;height:2px;background:linear-gradient(90deg,#E3B945,transparent)}
 .rq{background:var(--velvet);border:2px solid #C9A24B;border-left:8px solid #FFE08A;border-radius:16px;box-shadow:inset 0 0 0 2px #1c050c,0 10px 24px rgba(0,0,0,.55);padding:16px;margin-bottom:12px;display:flex;flex-direction:column;gap:14px}
@@ -46,7 +46,7 @@ rqStyle.textContent = `
 .rq-cn{font-size:13px;line-height:1.45;color:#E8C3B8;background:rgba(184,87,79,.12);border:1px solid rgba(184,87,79,.35);border-radius:12px;padding:10px 12px;white-space:pre-wrap}
 .rq-cn b{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#D98E80;margin-bottom:4px}
 .rq-links{display:flex;gap:8px}
-.rq-links a{flex:1;text-align:center;height:40px;line-height:40px;border-radius:12px;border:2px solid #8a6a2a;color:var(--text);text-decoration:none;font-size:14px;font-weight:600;background:var(--s2)}
+.rq-links a{flex:1;text-align:center;height:42px;line-height:38px;border-radius:12px;border:2px solid #7A5810;color:#3A0D1A;text-decoration:none;font-size:14px;font-weight:800;background:var(--goldgrad);background-size:220% 100%;animation:lbShine 4.5s linear infinite;box-shadow:0 0 14px rgba(255,200,90,.4),0 3px 0 #6a4a0c,inset 0 1px 0 rgba(255,255,255,.6)}
 .rq-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .rq-actions .btn{width:100%}
 .rq-actions .wide{grid-column:1/-1}
