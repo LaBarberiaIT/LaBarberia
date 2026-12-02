@@ -115,6 +115,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -867,7 +868,7 @@ function bookingCard(b, mine) {
   return `<div class="card">
   <div class="row"><div class="col"><span class="title">${esc(svcNames(b))}</span>${prodList(b).length ? `<span style="color:var(--soft);font-size:13px">+ ${esc(prodList(b).join(', '))}</span>` : ''}<span class="gold" style="font-weight:600">${B(b.price_b)}${b.discount_b ? `<small class="mut" style="font-weight:400"> · premio −${b.discount_b} B</small>` : ''}</span></div>
   <span class="pill ${b.status === 'confirmed' ? 'ok' : ['rejected', 'cancelled', 'not_completed'].includes(b.status) ? 'bad' : ''}">${STATUS[b.status]}</span></div>
-  <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b><span>${esc([a.street, a.city].filter(Boolean).join(', '))}</span><span>Trasferta: ${fee}</span>${mine && b.status === 'completed' && reviewOf(b.id) ? `<span>La tua valutazione: ${starsHtml(reviewOf(b.id).stars)}</span>` : ''}</div>
+  <div class="info"><b>${esc(fmtWhen(b.starts_at))}</b><span>${esc([a.street, a.city].filter(Boolean).join(', '))}</span><span>Servizio a domicilio: ${fee}</span>${mine && b.status === 'completed' && reviewOf(b.id) ? `<span>La tua valutazione: ${starsHtml(reviewOf(b.id).stars)}</span>` : ''}</div>
   ${mine && ['pending', 'confirmed'].includes(b.status) && new Date(b.starts_at).getTime() > Date.now() ? `<div class="rq-actions" style="margin-top:12px">
     <button class="btn ghost sm" data-act="openMove" data-id="${esc(b.id)}">Sposta</button>
     ${b.status === 'pending' ? `<button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla richiesta</button>` : `<button class="btn ghost sm" data-act="addIcs" data-id="${esc(b.id)}">Calendario</button><button class="btn danger sm" data-act="cancel" data-id="${esc(b.id)}">Annulla appuntamento</button>`}
