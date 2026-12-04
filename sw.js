@@ -1,4 +1,4 @@
-const CACHE = 'labarberia-v29';
+const CACHE = 'labarberia-v33';
 const ASSETS = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'badge-96.png'];
 
 self.addEventListener('install', (e) => {
