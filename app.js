@@ -124,6 +124,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -706,9 +707,12 @@ function statsView() {
   const t = { day: statsFor('day'), week: statsFor('week'), month: statsFor('month') };
   const names = { day: 'Oggi', week: 'Settimana', month: 'Mese' };
   const cur = t[per];
+  const avgCli = (k) => (t[k].cli.length ? Math.round(t[k].total / t[k].cli.length) : 0);
   const list = (arr, unit) => arr.length ? arr.map((x, i) => `<div class="opt" style="cursor:default"><span><b>${i + 1}. ${esc(x.name)}</b><small>${x.n} ${unit}</small></span><span class="gold">${B(x.v)}</span></div>`).join('') : '<div class="empty">Ancora niente in questo periodo.</div>';
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Incassi</h2></div>
   <div class="stats" style="grid-template-columns:1fr 1.5fr 1fr;align-items:stretch">${['day', 'month', 'week'].map((k) => `<button class="stat ${per === k ? 'on' : ''}" style="${per === k ? 'border-color:var(--gold);' : ''}${k === 'month' ? 'padding-top:34px;padding-bottom:34px;' : ''}" data-act="pick" data-k="st_p" data-v="${k}"><span>${names[k]}</span><b style="${k === 'month' ? 'font-size:36px' : ''}">${B(t[k].total)}</b><span>${t[k].n} serv.</span></button>`).join('')}</div>
+  <div class="card" style="padding:16px 18px"><div class="row" style="align-items:center"><span class="col"><span class="label" style="margin:0">Media per cliente · ${names[per].toLowerCase()}</span><span class="hint" style="margin:0">${cur.cli.length} ${cur.cli.length === 1 ? 'cliente' : 'clienti'} serviti</span></span><span class="gold" style="font-size:26px;font-weight:700">${B(avgCli(per))}</span></div>
+  <div class="hint" style="margin:10px 0 0;display:flex;justify-content:space-between;gap:8px"><span>Oggi ${B(avgCli('day'))}</span><span>Settimana ${B(avgCli('week'))}</span><span>Mese ${B(avgCli('month'))}</span></div></div>
   <button class="btn line" data-act="accOpen">Contabilità · storico mesi</button>
   <p class="hint">Contano solo gli appuntamenti segnati come completati, trasferta inclusa.</p>
   <section><h3 class="label">Servizi più venduti · ${names[per].toLowerCase()}</h3>${list(cur.svc, 'volte')}</section>
