@@ -3,6 +3,8 @@ on:
   schedule:
     - cron: '17 4 */3 * *'
   workflow_dispatch:
+permissions:
+  actions: write
 jobs:
   ping:
     runs-on: ubuntu-latest
@@ -11,3 +13,8 @@ jobs:
         run: |
           curl -fsS "https://zqpdzhauirembfcphzdg.supabase.co/rest/v1/business_settings?select=id&limit=1" \
             -H "apikey: sb_publishable_RiqlAyj7qLzz77cDwecwcQ_a0DPem7H" > /dev/null
+      - name: Tieni attivo questo controllo
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "/repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable"
