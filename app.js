@@ -126,6 +126,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -711,7 +712,7 @@ function statsView() {
   const avgCli = (k) => (t[k].cli.length ? Math.round(t[k].total / t[k].cli.length) : 0);
   const list = (arr, unit) => arr.length ? arr.map((x, i) => `<div class="opt" style="cursor:default"><span><b>${i + 1}. ${esc(x.name)}</b><small>${x.n} ${unit}</small></span><span class="gold">${B(x.v)}</span></div>`).join('') : '<div class="empty">Ancora niente in questo periodo.</div>';
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Incassi</h2></div>
-  <div class="stats" style="grid-template-columns:1fr 1fr;gap:12px">${['day', 'week', 'month'].map((k) => `<button class="stat ${per === k ? 'on' : ''}" style="aspect-ratio:1/1;justify-content:center;${per === k ? 'border-color:var(--gold);' : ''}" data-act="pick" data-k="st_p" data-v="${k}"><span>${names[k]}</span><b>${B(t[k].total)}</b><span>${t[k].n} serv.</span></button>`).join('')}<div class="stat" style="aspect-ratio:1/1;justify-content:center"><span>Media cliente</span><b>${B(avgCli(per))}</b><span>${names[per].toLowerCase()} · ${cur.cli.length} ${cur.cli.length === 1 ? 'cliente' : 'clienti'}</span></div></div>
+  <div class="stats" style="gap:12px">${['day', 'week', 'month'].map((k) => `<button class="stat ${per === k ? 'on' : ''}" style="aspect-ratio:1/1;width:100%;min-width:0;justify-content:center;${per === k ? 'border-color:var(--gold);' : ''}" data-act="pick" data-k="st_p" data-v="${k}"><span>${names[k]}</span><b>${B(t[k].total)}</b><span>${t[k].n} serv.</span></button>`).join('')}<div class="stat" style="aspect-ratio:1/1;width:100%;min-width:0;justify-content:center"><span>Media cliente</span><b>${B(avgCli(per))}</b><span>${names[per].toLowerCase()} · ${cur.cli.length} ${cur.cli.length === 1 ? 'cliente' : 'clienti'}</span></div></div>
   <button class="btn line" data-act="accOpen">Contabilità · storico mesi</button>
   <p class="hint">Contano solo gli appuntamenti segnati come completati, trasferta inclusa.</p>
   <section><h3 class="label">Servizi più venduti · ${names[per].toLowerCase()}</h3>${list(cur.svc, 'volte')}</section>
