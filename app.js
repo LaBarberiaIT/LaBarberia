@@ -128,6 +128,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -582,10 +583,22 @@ function gcalUrl(b) {
 const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const b64ToU8 = (b64) => { const p = '='.repeat((4 - (b64.length % 4)) % 4); const r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
 
+const withTimeout = (p, ms, msg) => new Promise((resolve, reject) => {
+  const t = setTimeout(() => reject(new Error(msg)), ms);
+  Promise.resolve(p).then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+});
+const inAppBrowser = () => /FBAN|FBAV|Instagram|Line\/|MicroMessenger|TikTok|Snapchat|; wv\)/i.test(navigator.userAgent || '');
+
 async function subscribePush() {
-  const reg = await navigator.serviceWorker.ready;
+  const reg = await withTimeout(navigator.serviceWorker.ready, 8000, 'L\'app non è ancora pronta: chiudila, riaprila e riprova.');
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
+  if (!sub) {
+    try { sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) }), 15000, 'Il telefono non ha risposto. Riprova tra poco.'); }
+    catch (e) {
+      if (e && (e.name === 'AbortError' || e.name === 'NotAllowedError' || /push service|registration failed/i.test(e.message || ''))) throw new Error('Questo telefono o browser non permette le notifiche. Prova ad aprire l\'app da Chrome (Android) o da Safari dopo averla aggiunta alla Home (iPhone).');
+      throw e;
+    }
+  }
   const j = sub.toJSON();
   await q(sb.rpc('save_push', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
 }
@@ -1363,7 +1376,8 @@ const actions = {
   },
 
   async enablePush() {
-    const p = await Notification.requestPermission();
+    if (inAppBrowser()) throw new Error('Da questo browser le notifiche non funzionano: apri il link con Chrome (Android) o Safari (iPhone).');
+    const p = await withTimeout(Notification.requestPermission(), 30000, 'Non è comparsa la richiesta di permesso. Controlla le impostazioni notifiche del browser e riprova.');
     if (p !== 'granted') { render(); throw new Error('Permesso notifiche non concesso.'); }
     await subscribePush();
     render();
