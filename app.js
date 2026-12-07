@@ -127,6 +127,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -1126,16 +1127,23 @@ function requestsView() {
 function clientsView() {
   const cl = S.data.clients;
   const waiting = cl.filter((c) => c.registered !== false && (S.data.approved || {})[c.id] === false);
-  return `<div class="screen"><h2>Clienti</h2><button class="btn line" data-act="newClient">+ Aggiungi cliente</button>
+  return `<div class="screen"><div><h2>Clienti</h2><p class="hint" id="cl_count" style="margin:2px 0 0;text-align:center">${clientCountTxt()}</p></div><button class="btn line" data-act="newClient">+ Aggiungi cliente</button>
   ${waiting.length ? `<section><h3 class="label" style="color:var(--gold)">Da approvare (${waiting.length})</h3>${waiting.map((c) => `<div class="card hi"><div class="col"><span class="title">${esc(c.full_name || 'Nuovo cliente')}</span><span class="mut" style="font-size:14px">${esc(c.phone || '')}</span></div><div class="rq-actions" style="margin-top:12px"><button class="btn sm" data-act="approve" data-id="${esc(c.id)}">Approva</button><button class="btn danger sm" data-act="refuse" data-id="${esc(c.id)}">Rifiuta</button></div></div>`).join('')}</section>` : ''}
   ${cl.length ? `<input id="cl_q" type="search" placeholder="Cerca cliente per nome o telefono" autocomplete="off" value="${esc(S.clientQ || '')}" style="margin:6px 0 12px"><div id="cl_list">${clientRows()}</div>` : '<div class="empty">Ancora nessun cliente registrato.</div>'}</div>`;
 }
 
 const normQ = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-function clientRows() {
+function clientMatches() {
   const q = normQ(S.clientQ).trim(), qd = q.replace(/[^0-9]/g, '');
   const all = S.data.clients;
-  const cl = q ? all.filter((c) => normQ(c.full_name).includes(q) || (qd.length >= 2 && String(c.phone || '').replace(/[^0-9]/g, '').includes(qd))) : all;
+  return q ? all.filter((c) => normQ(c.full_name).includes(q) || (qd.length >= 2 && String(c.phone || '').replace(/[^0-9]/g, '').includes(qd))) : all;
+}
+function clientCountTxt() {
+  const n = S.data.clients.length, m = clientMatches().length;
+  return m !== n ? `${m} di ${n} clienti` : `${n} ${n === 1 ? 'cliente' : 'clienti'}`;
+}
+function clientRows() {
+  const cl = clientMatches();
   if (!cl.length) return '<div class="empty">Nessun cliente trovato.</div>';
   const MAX = 100, shown = cl.slice(0, MAX);
   return shown.map((c) => { const st = S.data.stats[c.id] || {}; return `<button class="opt" data-act="openClient" data-id="${esc(c.id)}"><span><b>${esc(c.full_name || 'Senza nome')}</b><small>${esc(c.phone || '')}${c.registered === false ? ' · Da registrare' : ''}${c.lang === 'en' || c.lang === 'es' ? ' · ' + c.lang.toUpperCase() : ''}${(S.data.tiers || {})[c.id] > 1 ? ' · ' + TIER_NAMES[S.data.tiers[c.id]] : ''}${noShows(c.id) ? ' · ' + noShows(c.id) + ' non venuti' : ''}${(S.data.cred || {})[c.id] ? ' · credito ' + S.data.cred[c.id] + ' B' : ''} · ${st.visits || 0} visite · ${B(st.spent_b || 0)} spesi</small></span><span class="gold" style="font-weight:600">${S.data.pts[c.id] || 0} pt</span></button>`; }).join('') + (cl.length > MAX ? `<p class="hint">Mostro i primi ${MAX} di ${cl.length}: scrivi il nome per restringere la ricerca.</p>` : '');
@@ -2224,6 +2232,8 @@ root.addEventListener('input', (e) => {
     S.clientQ = e.target.value;
     const box = document.getElementById('cl_list');
     if (box) box.innerHTML = clientRows();
+    const cnt = document.getElementById('cl_count');
+    if (cnt) cnt.textContent = clientCountTxt();
   }
 });
 root.addEventListener('change', (e) => {
