@@ -129,6 +129,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -801,12 +802,14 @@ function resizePhoto(file) {
 }
 function galleryView() {
   const f = S.form, isB = S.profile.role === 'barber';
-  const cat = f.gal_cat || 'all';
   const all = S.data.gallery || [];
+  const showChips = new Set(all.map((g) => g.category)).size >= 2;
+  const cat = showChips ? f.gal_cat || 'all' : 'all';
   const items = all.filter((g) => cat === 'all' || g.category === cat);
   const zoom = f.gal_zoom && all.find((g) => g.id === f.gal_zoom);
   const catName = (k) => (GAL_CATS.find((c) => c[0] === k) || [])[1] || '';
-  const grid = items.length ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${items.map((g) => `<div class="card" style="padding:8px 8px 20px;display:flex;flex-direction:column;gap:6px"><img src="${esc(galUrl(g.image_path))}" alt="${esc(g.title || '')}" loading="lazy" data-act="galZoom" data-id="${esc(g.id)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block;background:#111">${g.title ? `<b style="font-weight:600;font-size:14px;padding:0 4px">${esc(g.title)}</b>` : ''}${g.description ? `<span class="hint" style="margin:0;padding:0 4px">${esc(g.description)}</span>` : ''}${isB ? `<div class="actions" style="margin-top:4px"><button class="btn ghost sm" data-act="galEdit" data-id="${esc(g.id)}">Modifica</button><button class="btn danger sm" data-act="galDel" data-id="${esc(g.id)}">Elimina</button></div>` : ''}</div>`).join('')}</div>` : `<div class="empty">Ancora nessuna foto.${isB ? '<br>Aggiungine una qui sopra.' : ''}</div>`;
+  const one = items.length <= 6;
+  const grid = items.length ? `<div style="display:grid;grid-template-columns:repeat(${one ? 1 : 2},minmax(0,1fr));gap:${one ? 16 : 10}px">${items.map((g) => `<div class="card" style="padding:8px 8px 20px;display:flex;flex-direction:column;gap:6px"><img src="${esc(galUrl(g.image_path))}" alt="${esc(g.title || '')}" loading="lazy" data-act="galZoom" data-id="${esc(g.id)}" style="width:100%;aspect-ratio:${one ? '4/5' : '1'};object-fit:cover;border-radius:10px;display:block;background:#111">${g.title ? `<b style="font-weight:600;font-size:14px;padding:0 4px">${esc(g.title)}</b>` : ''}${g.description ? `<span class="hint" style="margin:0;padding:0 4px">${esc(g.description)}</span>` : ''}${isB ? `<div class="actions" style="margin-top:4px"><button class="btn ghost sm" data-act="galEdit" data-id="${esc(g.id)}">Modifica</button><button class="btn danger sm" data-act="galDel" data-id="${esc(g.id)}">Elimina</button></div>` : ''}</div>`).join('')}</div>` : `<div class="empty">Ancora nessuna foto.${isB ? '<br>Aggiungine una qui sopra.' : ''}</div>`;
   const form = isB ? `<section><h3 class="label">${f.g_id ? 'Modifica foto' : 'Aggiungi foto'}</h3><div class="stack">
     <div class="rq-tabs" style="flex-direction:row;flex-wrap:wrap">${GAL_CATS.map(([k, l]) => `<button class="${(f.g_cat || 'tagli') === k ? 'on' : ''}" style="justify-content:center;padding:6px 8px;font-size:13px;text-align:center;height:auto;min-height:44px;flex:1" data-act="pick" data-k="g_cat" data-v="${k}">${l}</button>`).join('')}</div>
     <label class="btn line" style="display:flex;align-items:center;justify-content:center;cursor:pointer">${S.galFile ? 'Cambia foto' : f.g_id ? 'Sostituisci foto' : 'Scegli foto'}<input type="file" accept="image/*" data-file="gal" style="display:none"></label>
@@ -817,7 +820,7 @@ function galleryView() {
   const err = S.data.galErr ? `<p class="hint">${isB ? 'Galleria non ancora attiva: esegui il file SQL 20 in Supabase.' : 'La galleria non è disponibile al momento.'}</p>` : '';
   return `<div class="screen"><div><p class="eyebrow">${isB ? 'Area barbiere' : 'La Barberia'}</p><h2>Galleria</h2></div>
   ${form}
-  <div class="chips">${[['all', 'Tutti'], ...GAL_CATS].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-act="pick" data-k="gal_cat" data-v="${k}"><b style="font-size:13px">${l}</b></button>`).join('')}</div>
+  ${showChips ? `<div class="chips">${[['all', 'Tutti'], ...GAL_CATS].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-act="pick" data-k="gal_cat" data-v="${k}"><b style="font-size:13px">${l}</b></button>`).join('')}</div>` : ''}
   ${err}${grid}</div>${zoom ? `<div data-act="galClose" style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px"><img src="${esc(galUrl(zoom.image_path))}" alt="${esc(zoom.title || '')}" style="max-width:100%;max-height:70vh;border-radius:12px;border:2px solid #C9A24B"><div style="text-align:center;max-width:420px"><span class="gold" style="font-weight:600;font-size:17px">${esc(zoom.title || '')}</span><br><span class="hint">${esc(zoom.description || catName(zoom.category))}</span></div><span class="hint">Tocca per chiudere</span></div>` : ''}`;
 }
 
