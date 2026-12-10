@@ -132,6 +132,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -1528,7 +1529,7 @@ const actions = {
       const mine = bookings.filter((b) => b.client_id === c.id); const done = mine.filter((b) => b.status === 'completed');
       return [c.full_name, c.phone, c.registered === false ? 'no' : 'sì', (pv[c.id] || {}).tier || 1, pts[c.id] || 0, done.length, done.reduce((t, b) => t + (b.price_b || 0) + (b.travel_fee_b || 0), 0), mine.filter((b) => b.status === 'not_completed').length, (pv[c.id] || {}).notes || ''];
     }));
-    const pren = [['Data', 'Ora', 'Cliente', 'Telefono', 'Stato', 'Servizi', 'Prodotti', 'Prezzo (B)', 'Trasferta (B)', 'Premio (B)', 'Indirizzo', 'Città']].concat(bookings.map((b) => [dmy(b.starts_at), hmOf(b.starts_at), (b.profiles || {}).full_name, (b.profiles || {}).phone, STATUS[b.status] || b.status, svcNames(b), prodList(b).join(', '), b.price_b, b.travel_fee_b == null ? 'da concordare' : b.travel_fee_b, b.discount_b || 0, (b.addresses || {}).street, (b.addresses || {}).city]));
+    const pren = [['Data', 'Ora', 'Cliente', 'Telefono', 'Stato', 'Servizi', 'Prodotti', 'Prezzo (B)', 'Trasferta (B)', 'Premio (B)', 'Indirizzo', 'Zona']].concat(bookings.map((b) => [dmy(b.starts_at), hmOf(b.starts_at), (b.profiles || {}).full_name, (b.profiles || {}).phone, STATUS[b.status] || b.status, svcNames(b), prodList(b).join(', '), b.price_b, b.travel_fee_b == null ? 'da concordare' : b.travel_fee_b, b.discount_b || 0, (b.addresses || {}).street, (b.addresses || {}).city]));
     const punti = [['Data', 'Cliente', 'Punti', 'Motivazione']].concat(ledger.map((r) => [dmy(r.created_at), (r.profiles || {}).full_name, r.delta, r.reason]));
     const day = isoDay(new Date());
     download(`clienti-${day}.csv`, toCsv(clienti), 'text/csv');
