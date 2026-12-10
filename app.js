@@ -134,6 +134,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -1066,7 +1067,7 @@ function barberView() {
 const ICO_PIN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 const ICO_CAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 13l2-6h14l2 6M3 13v5h3v-2h12v2h3v-5M3 13h18"/></svg>';
 
-function reqCard(b) {
+function reqCard(b, withDay) {
   const c = b.profiles || {}, a = b.addresses || {};
   const st = new Date(b.starts_at), en = new Date(st.getTime() + b.duration_min * 60000);
   const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -1082,7 +1083,7 @@ function reqCard(b) {
   else actions = `${btn('ghost', 'confirmed', 'Rimetti tra le confermate', !nc)}${nc ? `<button class="btn danger sm" data-act="delBooking" data-id="${esc(b.id)}">Elimina dal registro</button>` : ''}`;
   return `<div class="rq st-${b.status}">
   <div class="rq-top">
-    <div><div class="rq-time">${hm(st)}<small>– ${hm(en)}</small></div><div class="rq-name">${esc(c.full_name || 'Cliente')}</div></div>
+    <div>${withDay ? `<div style="color:var(--gold);font-weight:600;font-size:15px;margin-bottom:2px">${esc(dayLabel(b.starts_at).replace(/^./, (x) => x.toUpperCase()))}</div>` : ''}<div class="rq-time">${hm(st)}<small>– ${hm(en)}</small></div><div class="rq-name">${esc(c.full_name || 'Cliente')}</div></div>
     <div class="rq-price"><span class="pill ${pending ? '' : rej || nc ? 'bad' : 'ok'}">${STATUS[b.status]}</span><span class="gold" style="font-weight:600">${B(b.price_b)}</span>${b.discount_b ? `<small class="mut" style="font-size:12px">premio −${b.discount_b} B incluso</small>` : ''}${b.credit_b ? `<small class="gold" style="font-size:12px">credito −${b.credit_b} B · da pagare ${dueB(b)} B${b.travel_fee_b == null ? ' + trasferta' : ''}</small>` : ''}${done && reviewOf(b.id) ? starsHtml(reviewOf(b.id).stars) : ''}</div>
   </div>
   <div class="rq-sv">${names.map((n) => `<span>${esc(n)}</span>`).join('')}${prodList(b).map((n) => `<span style="background:rgba(255,255,255,.05);border-color:var(--line);color:var(--soft)">+ ${esc(n)}</span>`).join('')}</div>
@@ -1137,7 +1138,7 @@ function requestsView() {
   let soonBody = '';
   soon.forEach((b, i) => {
     const r = new Date(b.created_at || b.starts_at);
-    soonBody += `<div class="rq-day">${i + 1}. Ricevuta ${r.toLocaleDateString(LOCALES[LANG], { day: 'numeric', month: 'short' })}, ${hhmm(r)}</div>${reqCard(b)}`;
+    soonBody += `<div class="rq-day">${i + 1}. Ricevuta ${r.toLocaleDateString(LOCALES[LANG], { day: 'numeric', month: 'short' })}, ${hhmm(r)}</div>${reqCard(b, true)}`;
   });
   return `<div class="screen"><div><p class="eyebrow">Area barbiere</p><h2>Richieste</h2></div>
   ${soon.length ? `<section><h3 class="label" style="color:var(--gold)">Da confermare (${soon.length})</h3>${soonBody}</section>` : ''}
