@@ -138,6 +138,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -1010,7 +1011,7 @@ function bookView() {
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
   </section>
   <section><h3 class="label">Orario</h3>
-    ${slots.length ? `${slotGroup('Notte', slots.filter((x) => x.part === 'n'), f)}${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}<p class="hint" style="margin-top:10px">Ogni appuntamento riserva un'ora.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
+    ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}${slotGroup('Notte', slots.filter((x) => x.part === 'n'), f)}<p class="hint" style="margin-top:10px">Ogni appuntamento riserva un'ora.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
   </section>
   <section><h3 class="label">Servizi · puoi sceglierne più di uno</h3>
     ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(svcPrice(x))}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
@@ -1349,7 +1350,7 @@ function modalView() {
     if (f.mv_time && !slots.some((x) => x.time === f.mv_time)) f.mv_time = '';
     inner = `<h2 style="font-size:24px">Sposta appuntamento</h2>
     <div class="chips">${days.map((d) => `<button class="chip ${f.mv_day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="mv_day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
-    ${slots.length ? `<div class="grid3">${slots.map((x) => `<button class="slot ${f.mv_time === x.time ? 'on' : ''}" data-act="pick" data-k="mv_time" data-v="${x.time}">${x.time}</button>`).join('')}</div>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
+    ${slots.length ? `<div class="grid3">${slots.slice().sort((x, y) => (x.part === 'n') - (y.part === 'n')).map((x) => `<button class="slot ${f.mv_time === x.time ? 'on' : ''}" data-act="pick" data-k="mv_time" data-v="${x.time}">${x.time}</button>`).join('')}</div>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
     ${field('mv_reason', mvNeed ? 'Motivo dello spostamento (obbligatorio)' : 'Motivo dello spostamento (facoltativo)', 'placeholder="Es. imprevisto di lavoro"')}
     <p class="hint">Dopo lo spostamento il barbiere dovrà confermare di nuovo e riceverà il motivo.</p>
     <button class="btn" data-act="saveMove">Conferma spostamento</button>`;
