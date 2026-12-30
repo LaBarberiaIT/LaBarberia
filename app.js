@@ -139,6 +139,7 @@ try {
 
 
 
+
 const pad = (n) => String(n).padStart(2, '0');
 
 const rqStyle = document.createElement('style');
@@ -873,50 +874,49 @@ function dayOptions(o = {}) {
     const wd = d.getDay() || 7;
     const row = S.data.workdays.find((w) => w.weekday === wd);
     const off = S.data.daysoff.some((x) => x.day === isoDay(d));
-    if ((row && row.is_open && (!off || o.includeOff)) || (!o.noTail && dayMins(isoDay(d)).tail.length)) out.push(d);
+    if (row && row.is_open && (!off || o.includeOff)) out.push(d);
   }
   return out;
 }
+
+const atTime = (iso, time) => { const [hh, mm] = time.split(':').map(Number); const d = new Date(`${iso}T00:00:00`); d.setHours(hh, mm, 0, 0); return d; };
+const timeLabel = (time) => { const [hh, mm] = time.split(':'); return `${pad(Number(hh) % 24)}:${mm}`; };
+const nextIsoOf = (iso) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + 1); return isoDay(d); };
+const partOf = (m) => { const hr = Math.floor((m % 1440) / 60); return hr < 8 ? 'n' : hr < 13 ? 'm' : hr < 19 ? 'p' : 's'; };
 
 function dayMins(iso) {
   const toMin = (x) => { const [hh, mm] = x.split(':'); return +hh * 60 + +mm; };
   const d = new Date(iso + 'T12:00:00');
   const row = (S.data.workdays || []).find((w) => w.weekday === (d.getDay() || 7));
-  const pd = new Date(d); pd.setDate(pd.getDate() - 1);
-  const prow = (S.data.workdays || []).find((w) => w.weekday === (pd.getDay() || 7));
-  const tail = [], main = [];
-  let breaks = [];
-  if (prow && prow.is_open && !(S.data.daysoff || []).some((x) => x.day === isoDay(pd))) {
-    const po = toMin(prow.open_time), pc = toMin(prow.close_time);
-    if (pc < po) for (let m = po % 60; m + 60 <= pc; m += 60) tail.push(m);
+  const main = [], late = [];
+  if (row && row.is_open && !(S.data.daysoff || []).some((x) => x.day === iso)) {
+    const open = toMin(row.open_time), close = toMin(row.close_time), over = close < open;
+    const breaks = [[row.break_start, row.break_end], [row.break2_start, row.break2_end]]
+      .filter(([x, y]) => x && y && toMin(y) > toMin(x)).map(([x, y]) => [toMin(x), toMin(y)]);
+    for (let m = open; m + 60 <= (over ? 1440 : close); m += 60) if (!breaks.some(([x, y]) => m < y && m + 60 > x)) main.push(m);
+    if (over) for (let m = open % 60; m + 60 <= close; m += 60) late.push(1440 + m);
   }
-  if (row && row.is_open) {
-    const open = toMin(row.open_time), close = toMin(row.close_time), end = close < open ? 1440 : close;
-    breaks = [[row.break_start, row.break_end], [row.break2_start, row.break2_end]]
-      .filter(([x, y]) => x && y && toMin(y) > toMin(x)).map(([x, y]) => [toMin(x), toMin(y)]).sort((x, y) => x[0] - y[0]);
-    for (let m = open; m + 60 <= end; m += 60) if (!breaks.some(([x, y]) => m < y && m + 60 > x)) main.push(m);
-  }
-  return { tail, main, breaks };
+  return { main, late };
 }
 
 function slotList(iso, svc) {
   if (!iso) return [];
   const toMin = (x) => { const [hh, mm] = x.split(':'); return +hh * 60 + +mm; };
   const DUR = 60; // ogni prenotazione occupa sempre un'ora
-  const { tail, main, breaks } = dayMins(iso);
-  const blk = (S.data.blocked || []).filter((x) => x.day === iso).map((x) => [toMin(x.start_time), toMin(x.end_time)]);
+  const { main, late } = dayMins(iso);
+  const nextIso = nextIsoOf(iso);
+  const blockedAt = (day, mm) => (S.data.blocked || []).some((x) => x.day === day && mm < toMin(x.end_time) && mm + DUR > toMin(x.start_time));
   const now = Date.now() + 30 * 60000;
   const out = [];
-  const add = (m, part) => {
-    if (blk.some(([x, y]) => m < y && m + DUR > x)) return;
+  for (const m of [...main, ...late]) {
+    const day = m >= 1440 ? nextIso : iso, mm = m % 1440;
+    if (blockedAt(day, mm)) continue;
     const time = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-    const start = new Date(`${iso}T${time}:00`);
+    const start = atTime(iso, time);
     const end = new Date(start.getTime() + DUR * 60000);
     const taken = start.getTime() < now || (S.data.busy || []).some((b) => start < new Date(b.ends_at) && end > new Date(b.starts_at));
-    out.push({ time, taken, part });
-  };
-  tail.forEach((m) => add(m, 'n'));
-  main.forEach((m) => add(m, breaks.length ? 'mps'[breaks.filter(([x]) => m >= x).length] : null));
+    out.push({ time, taken, part: partOf(m) });
+  }
   return out;
 }
 
@@ -924,7 +924,7 @@ const feeTxt = (z) => (z.needs_quote || z.fee_b == null ? 'Da concordare' : z.fe
 
 function slotGroup(title, list, f) {
   if (!list.length) return '';
-  return `${title ? `<p class="hint" style="margin:12px 0 8px">${title}</p>` : ''}<div class="grid3">${list.map((s) => `<button class="slot ${f.time === s.time ? 'on' : ''}" data-act="pick" data-k="time" data-v="${s.time}">${s.time}</button>`).join('')}</div>`;
+  return `${title ? `<p class="hint" style="margin:12px 0 8px">${title}</p>` : ''}<div class="grid3">${list.map((s) => `<button class="slot ${f.time === s.time ? 'on' : ''}" data-act="pick" data-k="time" data-v="${s.time}">${timeLabel(s.time)}</button>`).join('')}</div>`;
 }
 
 function productSection(f) {
@@ -955,7 +955,7 @@ const nightFee = (d) => {
   const hr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(d));
   return hr === 23 ? 5 : hr < 8 ? 10 : 0;
 };
-const bookStart = (f) => { const dt = S.bookFor && f.manual_dt ? new Date(f.manual_dt) : f.day && f.time ? new Date(`${f.day}T${f.time}:00`) : null; return dt && !Number.isNaN(dt.getTime()) ? dt : null; };
+const bookStart = (f) => { const dt = S.bookFor && f.manual_dt ? new Date(f.manual_dt) : f.day && f.time ? atTime(f.day, f.time) : null; return dt && !Number.isNaN(dt.getTime()) ? dt : null; };
 
 function bookTotals(f, chosen, zone) {
   const base = chosen.reduce((a, x) => a + svcPrice(x), 0);
@@ -1011,7 +1011,7 @@ function bookView() {
     <div class="chips">${days.map((d) => `<button class="chip ${f.day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
   </section>
   <section><h3 class="label">Orario</h3>
-    ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('', slots.filter((x) => !x.part), f)}${slotGroup('Notte', slots.filter((x) => x.part === 'n'), f)}<p class="hint" style="margin-top:10px">Ogni appuntamento riserva un'ora.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
+    ${slots.length ? `${slotGroup('Mattina', slots.filter((x) => x.part === 'm'), f)}${slotGroup('Pomeriggio', slots.filter((x) => x.part === 'p'), f)}${slotGroup('Sera', slots.filter((x) => x.part === 's'), f)}${slotGroup('Notte', slots.filter((x) => x.part === 'n'), f)}<p class="hint" style="margin-top:10px">Ogni appuntamento riserva un'ora.</p>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
   </section>
   <section><h3 class="label">Servizi · puoi sceglierne più di uno</h3>
     ${svcs.length ? svcs.map((x) => { const on = f.svcs.includes(x.id); return `<button class="opt ${on ? 'on' : ''}" data-act="toggleSvc" data-v="${esc(x.id)}" aria-pressed="${on}"><span style="flex-direction:row;align-items:center;gap:12px"><span style="width:22px;height:22px;flex-shrink:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid ${on ? '#C9A24B' : '#2A2A2E'};background:${on ? '#C9A24B' : 'transparent'}">${on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E0E0F" stroke-width="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</span><span style="display:flex;flex-direction:column;gap:3px"><b>${esc(x.name)}</b><small>${x.duration_min} min</small></span></span><span class="gold">${B(svcPrice(x))}</span></button>`; }).join('') : '<div class="empty">Nessun servizio disponibile.</div>'}
@@ -1231,7 +1231,7 @@ function clientCardView() {
 }
 
 function blockGrid() {
-  const days = dayOptions({ includeOff: true, noTail: true });
+  const days = dayOptions({ includeOff: true });
   const f = S.form;
   if (!days.length) return '<div class="empty">Nessun giorno di lavoro impostato.</div>';
   if (!f.bl_day || !days.some((d) => isoDay(d) === f.bl_day)) f.bl_day = isoDay(days[0]);
@@ -1251,8 +1251,9 @@ function blockGrid() {
     const past = start.getTime() < now;
     return `<button class="slot ${blocked ? 'on' : ''} ${booked || past ? 'taken' : ''}" ${booked || past ? 'disabled' : ''} data-act="toggleBlock" data-day="${day}" data-t="${time}" style="${blocked ? 'background:#7A2E2E;border-color:#B44;color:#fff' : ''}">${time}${late ? '<small style="display:block;font-size:10px;opacity:.7">notte</small>' : ''}</button>`;
   };
-  const cells = dayMins(iso).main.map((m) => cellFor(iso, m, false));
-  const lateCells = dayMins(nextIso).tail.map((m) => cellFor(nextIso, m, true));
+  const dmI = dayMins(iso);
+  const cells = dmI.main.map((m) => cellFor(iso, m, false));
+  const lateCells = dmI.late.map((m) => cellFor(nextIso, m - 1440, true));
   return `<div class="chips">${days.map((x) => `<button class="chip ${iso === isoDay(x) ? 'on' : ''}" style="${S.data.daysoff.some((o) => o.day === isoDay(x)) ? 'opacity:.55;text-decoration:line-through' : ''}" data-act="pick" data-k="bl_day" data-v="${isoDay(x)}"><small>${DOW[x.getDay()]}</small><b>${x.getDate()}</b></button>`).join('')}</div>
   ${isOff ? '<div class="empty" style="margin-top:12px">Giornata bloccata: il cliente non può prenotare.</div>' : `<div class="grid3" style="margin-top:12px">${cells.concat(lateCells).join('') || '<div class="empty">Nessun orario in questo giorno.</div>'}</div>${lateCells.length ? '<p class="hint" style="margin-top:8px">Gli orari dopo mezzanotte (notte) chiudono questa giornata: sono i primi orari del giorno dopo.</p>' : ''}`}
   <button class="btn ${isOff ? 'ghost' : 'danger'} sm" style="margin-top:12px" data-act="toggleDayOff" data-day="${iso}">${isOff ? 'Sblocca la giornata' : 'Blocca tutta la giornata'}</button>
@@ -1350,7 +1351,7 @@ function modalView() {
     if (f.mv_time && !slots.some((x) => x.time === f.mv_time)) f.mv_time = '';
     inner = `<h2 style="font-size:24px">Sposta appuntamento</h2>
     <div class="chips">${days.map((d) => `<button class="chip ${f.mv_day === isoDay(d) ? 'on' : ''}" data-act="pick" data-k="mv_day" data-v="${isoDay(d)}"><small>${DOW[d.getDay()]}</small><b>${d.getDate()}</b></button>`).join('')}</div>
-    ${slots.length ? `<div class="grid3">${slots.slice().sort((x, y) => (x.part === 'n') - (y.part === 'n')).map((x) => `<button class="slot ${f.mv_time === x.time ? 'on' : ''}" data-act="pick" data-k="mv_time" data-v="${x.time}">${x.time}</button>`).join('')}</div>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
+    ${slots.length ? `<div class="grid3">${slots.map((x) => `<button class="slot ${f.mv_time === x.time ? 'on' : ''}" data-act="pick" data-k="mv_time" data-v="${x.time}">${timeLabel(x.time)}</button>`).join('')}</div>` : '<div class="empty">Nessun orario libero in questo giorno.</div>'}
     ${field('mv_reason', mvNeed ? 'Motivo dello spostamento (obbligatorio)' : 'Motivo dello spostamento (facoltativo)', 'placeholder="Es. imprevisto di lavoro"')}
     <p class="hint">Dopo lo spostamento il barbiere dovrà confermare di nuovo e riceverà il motivo.</p>
     <button class="btn" data-act="saveMove">Conferma spostamento</button>`;
@@ -1451,7 +1452,7 @@ const actions = {
     if (!f.mv_day || !f.mv_time) throw new Error('Scegli giorno e orario.');
     const mvB = (S.data.bookings || []).find((x) => x.id === S.modal.id), why = (f.mv_reason || '').trim();
     if (mvB && mvB.status === 'confirmed' && !why) throw new Error('Scrivi il motivo dello spostamento.');
-    await q(sb.rpc('reschedule_booking', { p_booking: S.modal.id, p_starts: new Date(`${f.mv_day}T${f.mv_time}:00`).toISOString(), p_reason: why || null }));
+    await q(sb.rpc('reschedule_booking', { p_booking: S.modal.id, p_starts: atTime(f.mv_day, f.mv_time).toISOString(), p_reason: why || null }));
     S.modal = null;
     await loadClient(); render();
     toast('Spostamento inviato: il barbiere deve riconfermare.');
@@ -2206,7 +2207,7 @@ async function createBooking(clientId, status) {
   if (rw) svc.price_b = Math.max(0, svc.price_b - rewardDiscount(rw));
   const prodRows = (S.data.products || []).filter((p) => (p.stock || 0) > 0 && ((f.prods || {})[p.id] || 0) > 0).map((p) => ({ product_id: p.id, qty: f.prods[p.id], unit_price_b: p.price_b }));
   svc.price_b += prodRows.reduce((a, r) => a + r.qty * r.unit_price_b, 0);
-  const start = manual || new Date(`${f.day}T${f.time}:00`);
+  const start = manual || atTime(f.day, f.time);
   if (Number.isNaN(start.getTime())) throw new Error('Data o ora non valide.');
   const night = nightFee(start);
   svc.price_b += night;
