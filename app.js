@@ -1082,6 +1082,15 @@ function pointsView() {
 
 const creditRow = (l) => `<div class="opt" style="cursor:default"><span><b style="font-size:14px">${esc(l.reason)}</b><small>${esc(fmtShort(l.created_at))}</small></span><b class="${l.delta_b > 0 ? 'gold' : ''}" style="${l.delta_b < 0 ? 'color:var(--danger)' : ''}">${l.delta_b > 0 ? '+' : '−'}${Math.abs(l.delta_b)} B</b></div>`;
 const dueB = (b) => Math.max(0, (b.price_b || 0) + (b.travel_fee_b || 0) - (b.credit_b || 0));
+function visitsList(cid) {
+  const now = Date.now();
+  const past = (S.data.bookings || []).filter((b) => b.client_id === cid && (b.status === 'completed' || new Date(b.starts_at).getTime() < now)).sort((x, y) => new Date(y.starts_at) - new Date(x.starts_at));
+  if (!past.length) return '<section><h3 class="label">Storico appuntamenti</h3><div class="empty">Ancora nessun appuntamento passato.</div></section>';
+  const paid = past.filter((b) => b.status === 'completed');
+  const tot = paid.reduce((a, b) => a + (b.price_b || 0) + (b.travel_fee_b || 0), 0);
+  const row = (b) => `<div class="opt" style="cursor:default"><span><b style="font-size:14px">${dmy(b.starts_at)} · ${hmOf(b.starts_at)}</b><small>${esc(svcNames(b))}</small></span><span style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">${b.status === 'completed' ? `<b class="gold">${B((b.price_b || 0) + (b.travel_fee_b || 0))}</b>` : ''}<span class="pill ${b.status === 'confirmed' ? 'ok' : ['rejected', 'cancelled', 'not_completed'].includes(b.status) ? 'bad' : ''}">${STATUS[b.status]}</span></span></div>`;
+  return `<section><h3 class="label">Storico appuntamenti</h3>${past.map(row).join('')}<div class="opt" style="cursor:default"><span><b style="font-size:14px">Speso in ${paid.length} ${paid.length === 1 ? 'visita' : 'visite'}</b></span><b class="gold">${B(tot)}</b></div></section>`;
+}
 const ledgerRow = (l) => `<div class="opt" style="cursor:default"><span><b style="font-size:14px">${esc(l.reason)}</b><small>${esc(fmtShort(l.created_at))}</small></span><b class="${l.delta > 0 ? 'gold' : ''}" style="${l.delta < 0 ? 'color:var(--danger)' : ''}">${l.delta > 0 ? '+' : '−'}${Math.abs(l.delta)}</b></div>`;
 
 // ----- BARBIERE -----
@@ -1212,7 +1221,8 @@ function clientCardView() {
   ${c.registered !== false ? `<button class="btn ghost" data-act="sendNudge" data-id="${esc(c.id)}">Invia promemoria taglio ora</button>` : ''}
   <section><h3 class="label">Servizio a domicilio · scelto da te</h3><div class="rq-tabs" style="flex-direction:row;flex-wrap:wrap"><button class="${(S.data.zoneOf || {})[c.id] ? '' : 'on'}" style="justify-content:center;padding:6px 8px;font-size:13px;text-align:center;height:auto;min-height:48px;width:calc(50% - 4px)" data-act="setClientZone" data-id="${esc(c.id)}" data-z="">Automatico</button>${(S.data.zones || []).map((z) => `<button class="${(S.data.zoneOf || {})[c.id] === z.id ? 'on' : ''}" style="justify-content:center;padding:6px 8px;font-size:13px;text-align:center;height:auto;min-height:48px;width:calc(50% - 4px)" data-act="setClientZone" data-id="${esc(c.id)}" data-z="${esc(z.id)}">${esc(z.name)}</button>`).join('')}</div><p class="hint" style="margin-top:8px">Se ne scegli una, per questo cliente vale sempre quella e lui non deve calcolare la distanza. “Automatico” la calcola dal suo indirizzo.</p></section>
   <section><h3 class="label">Linea prezzi · visibile solo a te</h3><div class="rq-tabs" style="flex-direction:row;flex-wrap:wrap">${[1, 2, 3, 4].map((t) => `<button class="${((S.data.tiers || {})[c.id] || 1) === t ? 'on' : ''}" style="justify-content:center;padding:6px 8px;font-size:13px;text-align:center;height:auto;min-height:48px;width:calc(50% - 4px)" data-act="setTier" data-id="${esc(c.id)}" data-t="${t}">${TIER_NAMES[t]}</button>`).join('')}</div><p class="hint" style="margin-top:8px">Il cliente vedrà i prezzi della linea scelta, senza sapere quale sia.</p></section>
-  <div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="stat"><span>Visite</span><b>${st.visits || 0}</b></div><div class="stat"><span>Speso</span><b>${B(st.spent_b || 0)}</b></div><div class="stat"><span>Non venuti</span><b style="${noShows(c.id) ? 'color:#D98E80' : ''}">${noShows(c.id)}</b></div></div>
+  <div class="stats" style="grid-template-columns:repeat(3,1fr)"><button class="stat ${S.form.visitsOpen ? 'on' : ''}" style="cursor:pointer;border-color:var(--gold)" data-act="toggleVisits"><span>Visite ${S.form.visitsOpen ? '▴' : '▾'}</span><b>${st.visits || 0}</b></button><div class="stat"><span>Speso</span><b>${B(st.spent_b || 0)}</b></div><div class="stat"><span>Non venuti</span><b style="${noShows(c.id) ? 'color:#D98E80' : ''}">${noShows(c.id)}</b></div></div>
+  ${S.form.visitsOpen ? visitsList(c.id) : ''}
   ${c.registered !== false && (S.data.approved || {})[c.id] === false ? `<div class="card hi"><b>Account non ancora approvato</b><button class="btn sm" style="margin-top:10px" data-act="approve" data-id="${esc(c.id)}">Approva</button></div>` : ''}
   <div class="card hi"><span class="label" style="margin:0;color:var(--gold)">Punti fidelity</span>
   <div class="gold" style="font-family:'Playfair Display',serif;font-size:52px;font-weight:600;text-align:center">${S.data.pts[c.id] || 0}</div>
@@ -1885,6 +1895,7 @@ const actions = {
   },
 
   async openClient(ds) {
+    S.form.visitsOpen = false;
     S.clientId = ds.id;
     const [ledger, notes, credit] = await Promise.all([
       q(sb.from('loyalty_ledger').select('*').eq('client_id', ds.id).order('created_at', { ascending: false }).limit(50)),
@@ -1897,7 +1908,9 @@ const actions = {
     render();
   },
 
-  closeClient() { S.clientId = null; window.scrollTo(0, 0); render(); },
+  toggleVisits() { S.form.visitsOpen = !S.form.visitsOpen; render(); },
+
+  closeClient() { S.form.visitsOpen = false; S.clientId = null; window.scrollTo(0, 0); render(); },
 
   credNone() { S.form.cred_use = ''; render(); },
   credAll() {
